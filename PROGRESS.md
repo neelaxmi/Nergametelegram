@@ -1,0 +1,55 @@
+# Implementation status
+
+## Done (server and frontend builds pass; ranked flow run live with two demo clients)
+- Colyseus `onAuth` verifies Telegram initData (HMAC, 24 h expiry). Demo login only if ALLOW_DEMO_MODE=true and NODE_ENV is not production.
+- Real-time, server-controlled 1v1: movement, range, light/heavy/special, block, dodge, cooldowns, energy, 90 s timeout/draw, 15 s reconnect, forfeit, message rate limit.
+- Quick Match and Private Battle (room code) in a new panel, `src/LivePvp.jsx`.
+
+Modified: server/src/auth.ts (new), server/src/rooms/BattleRoom.ts, server/src/index.ts, server/tsconfig.json, src/LivePvp.jsx (new), src/App.jsx, package.json, both .env.example files.
+
+## Added: match results and rewards
+- `server/src/economy.ts`: one Firestore transaction per match ID writes matches, matchPlayers, players, wallets, walletTransactions.
+- Public match: win 20 coins/30 XP, draw 10/15, loss 5/10. Private and demo matches pay nothing.
+- `server/test-economy.ts` passes against an in-memory fake, not real Firestore.
+- Limits: two accounts can still farm Quick Match; a result is lost if all 3 save attempts fail or the server crashes.
+
+## Added: ranked
+- `ranked_queue` pairs on the server: rating gap 100, widening by 50 every 5 s to 400. Direct joins to `ranked_duel` are refused.
+- Elo (K=32, start 1000) updates inside the match transaction.
+- Fixed a startup crash in `server/src/index.ts` (WebSocketTransport options).
+- `live-test.mjs` (server on port 2599, ALLOW_DEMO_MODE=true) checks pairing, damage and the direct-join refusal. Demo matches are not saved.
+
+## Added: records APIs
+- `profile`, `history`, `wallet`, `leaderboard` (cursor pages) in `lib/queries.js`, served by `api/index.js`, shown by `src/Records.jsx`.
+- Deploy `firestore.indexes.json` before history and wallet queries will work.
+- Rate limit is per serverless instance only. `test-queries.mjs` uses a fake database.
+- Match history does not show opponent names yet.
+
+## Added: Prize Challenges (virtual coins)
+- `server/src/challenges.ts`: create, accept, cancel, expire/refund and one-time payout, each in a Firestore transaction. Stake 10-500, max 3 in progress per player.
+- Deadlines: 30 min open, 10 min accepted but not started, 5 min fighting (server crash). All refund.
+- `challenge_lobby` and `challenge_duel` rooms; UI in `src/Challenges.jsx`. Telegram login only, no demo users.
+- Draw, double disconnect or server restart refunds both. Winner gets both stakes, no extra match reward.
+- `server/test-challenges.ts` and `server/test-challenges-live.ts` pass against an in-memory fake, not real Firestore. The UI builds but has not been clicked through in a browser.
+- Limits: two accounts can move coins between each other; an accepted player can avoid the fight and get a refund after 10 min.
+
+## Partial
+- 3D: fighters move and punch from server state. No block/dodge/hit/special animations.
+- Private Battle: no rematch.
+- The old local CPU battle is still there; it changes coins/XP on screen only.
+
+## Not done (in suggested order)
+1. Anti-farming limit (cap rewards per opponent pair per day); test against real Firestore.
+2. Online presence; show rating in the UI.
+3. Admin authorization (ADMIN_USER_IDS) for admin APIs; shared rate limiting.
+4. Tournaments, giveaways, admin dashboard.
+5. Practice AI and Survival waves.
+6. Telegram bot webhook and commands; review gas/Code.gs.
+7. Firestore rules/schema update, UI redesign, docs, tests.
+
+## Next exact step
+Test against real Firestore (or the emulator) with two Telegram accounts, then add the anti-farming limit (cap rewards per opponent pair per day).
+
+## Run locally
+Server: `cd server && npm i && ALLOW_DEMO_MODE=true npm run dev`
+Frontend: `npm i && npm run dev`, then open two tabs.

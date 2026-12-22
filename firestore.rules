@@ -1,0 +1,8 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All reads/writes go through trusted server code using Firebase Admin SDK.
+    // Do not loosen this for wallet, match, tournament or prize collections.
+    match /{document=**} { allow read, write: if false; }
+  }
+}
