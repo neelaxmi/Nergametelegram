@@ -146,19 +146,30 @@ export function createArena(canvas) {
       ball(0.15, leather, arm.end);
       return arm;
     });
-    // sword in the near hand
+    // Weapon kits share the same grip so server-selected gear is visible in the arena.
     const hand = node(arms[0].end);
-    tube(0.26, 0.07, 0.07, leather, hand);
-    ball(0.11, trim, hand, 0, 0.16, 0);
-    box(0.34, 0.07, 0.12, steel, hand, 0, -0.14, 0);
-    box(0.11, 0.95, 0.035, steel, hand, 0, -0.65, 0);
-    tube(0.2, 0.11, 0, steel, hand, 0, -1.22, 0).scaling.z = 0.32;
-    box(0.025, 0.85, 0.045, trim, hand, 0, -0.62, 0);
-    // shield on the far forearm
+    const kit = { sword: node(hand), axe: node(hand), spear: node(hand) };
+    tube(1.15, 0.08, 0.08, leather, kit.axe, 0, -0.4, 0);
+    for (const s of [-1, 1]) { tube(0.05, 0.52, 0.52, steel, kit.axe, s * 0.2, -0.86, 0).rotation.x = Math.PI / 2; box(0.03, 0.4, 0.07, trim, kit.axe, s * 0.45, -0.86, 0); }
+    tube(0.28, 0.1, 0, steel, kit.axe, 0, -1.12, 0);
+    tube(1.9, 0.06, 0.06, leather, kit.spear, 0, -0.5, 0);
+    tube(0.45, 0.2, 0, steel, kit.spear, 0, -1.67, 0).scaling.z = 0.3;
+    tube(0.2, 0.07, 0.24, mat(look.cloth), kit.spear, 0, -1.36, 0);
+    ring(0.14, 0.05, trim, kit.spear, 0, -1.46, 0);
+    for (const arm of arms) { tube(0.24, 0, 0.13, steel, arm.top, 0, 0.21, 0); ring(0.19, 0.05, trim, arm.joint, 0, -0.28, 0); }
+    box(0.08, 0.13, 0.13, trim, hips, 0.23, 0.12, 0);
+    tube(0.26, 0.07, 0.07, leather, kit.sword);
+    ball(0.11, trim, kit.sword, 0, 0.16, 0);
+    box(0.34, 0.07, 0.12, steel, kit.sword, 0, -0.14, 0);
+    box(0.11, 0.95, 0.035, steel, kit.sword, 0, -0.65, 0);
+    tube(0.2, 0.11, 0, steel, kit.sword, 0, -1.22, 0).scaling.z = 0.32;
+    box(0.025, 0.85, 0.045, trim, kit.sword, 0, -0.62, 0);
     const shield = node(arms[1].end);
     const disc = tube(0.08, 0.72, 0.72, armor, shield, 0.14, 0, 0); disc.rotation.z = Math.PI / 2;
     const rim = ring(0.72, 0.06, trim, shield, 0.17, 0, 0); rim.rotation.z = Math.PI / 2;
     ball(0.18, steel, shield, 0.19, 0, 0).scaling.x = 0.6;
+    const equip = (w) => { for (const k in kit) kit[k].setEnabled(k === w); };
+    equip(slot ? "spear" : "axe");
 
     // swipe trail and special shockwave
     const trail = add(MeshBuilder.CreateTorus("trail", { diameter: 2.2, thickness: 0.09, tessellation: 48 }, scene), mat(look.trim, { glow: true, alpha: 0.6 }), root, 0.35, 1.35, near * 0.3);
@@ -166,7 +177,7 @@ export function createArena(canvas) {
     const wave = ring(1, 0.08, mat(look.trim, { glow: true, alpha: 0.8 }), root, 0.7, 0.12, 0);
     wave.setEnabled(false);
 
-    return { slot, root, body, hips, torso, cape, legs, arms, hand, shield, trail, wave, current: { ...GUARD }, move: null, x: slot ? 1.5 : -1.5, blocking: false, result: "", walk: 0, moving: 0 };
+    return { slot, equip, root, body, hips, torso, cape, legs, arms, hand, shield, trail, wave, current: { ...GUARD }, move: null, x: slot ? 1.5 : -1.5, blocking: false, result: "", walk: 0, moving: 0 };
   }
 
   const fighters = [
@@ -184,13 +195,12 @@ export function createArena(canvas) {
 
   let time = 0, shake = 0, demo = true, nextDemo = 1;
   function play(f, kind) { if (MOVES[kind] && !f.result) f.move = { kind, t: 0 }; }
-  function act(slot, kind, damage = 0) {
-    const me = fighters[slot], other = fighters[1 - slot];
-    play(me, kind);
-    if (!damage) return;
-    // The reaction waits for the blade to arrive.
-    const delay = { light: 0.22, heavy: 0.42, special: 0.6 }[kind] ?? 0;
-    other.pending = { in: delay, big: kind !== "light" };
+  function act(slot, kind) { play(fighters[slot], kind); }
+  function impact(slot, result) {
+    const f = fighters[slot], big = result === "combo" || result === "parry";
+    if (result === "block") burst(f, "#ffffff", 6);
+    else { play(f, "hit"); burst(f, result === "parry" ? "#7dffb0" : big ? "#ffd166" : "#ff5d7a", big ? 20 : 9); }
+    shake = big ? 0.2 : 0.08;
   }
 
   function animate(f, dt) {
@@ -289,7 +299,8 @@ export function createArena(canvas) {
   return {
     engine,
     act,
-    set(slot, { x, blocking }) { fighters[slot].x = x; fighters[slot].blocking = blocking; },
+    impact,
+    set(slot, { x, blocking, weapon }) { if (weapon) fighters[slot].equip(weapon); fighters[slot].x = x; fighters[slot].blocking = blocking; },
     /** winnerSlot is 0, 1 or -1 for a draw. */
     end(winnerSlot) { if (winnerSlot < 0) return; fighters.forEach((f) => { f.result = f.slot === winnerSlot ? "win" : "ko"; f.move = null; f.trail.setEnabled(false); f.wave.setEnabled(false); }); },
     /** true: sparring show between matches. false: the server controls the fighters. */

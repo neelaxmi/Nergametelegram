@@ -2,7 +2,7 @@ import { Room, Client, ServerError, matchMaker } from "@colyseus/core";
 import { authenticate, Identity } from "../auth.js";
 import { assertAllowed } from "../access.js";
 
-type Waiting = { client: Client; user: Identity; rating: number; since: number };
+type Waiting = { client: Client; user: Identity; rating: number; since: number; weapon?: string };
 
 /** Players wait here; the server alone decides who meets whom. */
 export class RankedQueue extends Room {
@@ -19,9 +19,9 @@ export class RankedQueue extends Room {
     return { user, rating: Number(data.rating ?? 1000) };
   }
 
-  onJoin(client: Client, _o: unknown, auth: { user: Identity; rating: number }) {
+  onJoin(client: Client, options: any, auth: { user: Identity; rating: number }) {
     if (this.waiting.some((w) => w.user.id === auth.user.id)) throw new ServerError(409, "Already searching");
-    this.waiting.push({ client, ...auth, since: Date.now() });
+    this.waiting.push({ client, ...auth, since: Date.now(), weapon: options?.weapon });
   }
 
   onLeave(client: Client) { this.waiting = this.waiting.filter((w) => w.client !== client); }
@@ -37,7 +37,7 @@ export class RankedQueue extends Room {
       this.waiting = this.waiting.filter((w) => w !== a && w !== b);
       try {
         const room = await matchMaker.createRoom("ranked_duel", {});
-        for (const w of [a, b]) w.client.send("seat", await matchMaker.reserveSeatFor(room, {}, w.user));
+        for (const w of [a, b]) w.client.send("seat", await matchMaker.reserveSeatFor(room, { weapon: w.weapon }, w.user));
       } catch (error) {
         console.error("Pairing failed:", error);
         for (const w of [a, b]) w.client.leave(4000);

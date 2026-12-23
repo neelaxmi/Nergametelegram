@@ -4,10 +4,12 @@ import { randomUUID } from "node:crypto";
 import { recordMatch } from "../economy.js";
 import { authenticate, Identity } from "../auth.js";
 import { assertAllowed } from "../access.js";
+import { WEAPONS, weaponOf } from "../combat.js";
 
 class Fighter extends Schema {
   @type("string") userId = "";
   @type("string") nickname = "";
+  @type("string") weapon = "sword";
   @type("number") slot = 0;
   @type("number") x = 0;
   @type("number") hp = 100;
@@ -22,18 +24,16 @@ class ArenaState extends Schema {
   @type("string") winner = "";
   @type("string") reason = "";
 }
-const ATTACKS = {
-  light: { cost: 5, damage: 8, range: 1.6, cooldown: 450 },
-  heavy: { cost: 20, damage: 18, range: 1.8, cooldown: 1100 },
-  special: { cost: 50, damage: 30, range: 2.6, cooldown: 3000 },
-};
-
 export class BattleRoom extends Room<ArenaState> {
   maxClients = 2;
   maxMessagesPerSecond = 30;
   private dir = new Map<string, number>();
   private readyAt = new Map<string, number>();
   private dodgeUntil = new Map<string, number>();
+
+  private strikes = new Map<string, { kind: "light" | "heavy" | "special"; at: number }>();
+  private guardAt = new Map<string, number>();
+  private combo = new Map<string, { n: number; at: number }>();
 
   protected matchId = randomUUID();
   private isPrivate = false;
@@ -44,7 +44,12 @@ export class BattleRoom extends Room<ArenaState> {
     this.setState(new ArenaState());
     if (this.isPrivate || options?.private) this.setPrivate(true);
     this.onMessage("move", (c, d) => this.dir.set(c.sessionId, d === 1 || d === -1 ? d : 0));
-    this.onMessage("block", (c, on) => { const f = this.state.players.get(c.sessionId); if (f) f.blocking = on === true; });
+    this.onMessage("block", (c, on) => { const f = this.state.players.get(c.sessionId); if (!f) return;
+      const now = Date.now();
+      // Only a fresh guard can parry, so tapping block repeatedly does not work.
+      if (on === true && !f.blocking && now - (this.guardAt.get(c.sessionId) || 0) > 700) this.guardAt.set(c.sessionId, now);
+      f.blocking = on === true;
+    });
     this.onMessage("action", (c, kind) => this.act(c.sessionId, String(kind)));
     this.setSimulationInterval((dt) => this.tick(dt), 50);
   }
@@ -58,10 +63,10 @@ export class BattleRoom extends Room<ArenaState> {
     return user;
   }
 
-  onJoin(client: Client, _o: unknown, auth: Identity) {
+  onJoin(client: Client, options: any, auth: Identity) {
     if ([...this.state.players.values()].some((f) => f.userId === auth.id)) throw new ServerError(409, "Already in this room");
     const f = new Fighter();
-    f.userId = auth.id; f.nickname = auth.name;
+    f.weapon = weaponOf(options?.weapon); f.userId = auth.id; f.nickname = auth.name;
     f.slot = [...this.state.players.values()].some((p) => p.slot === 0) ? 1 : 0;
     f.x = f.slot ? 2.1 : -2.1;
     this.state.players.set(client.sessionId, f);
@@ -97,26 +102,50 @@ export class BattleRoom extends Room<ArenaState> {
     if (kind === "dodge") {
       if (me.energy < 15) return;
       me.energy -= 15; this.dodgeUntil.set(id, now + 350); this.readyAt.set(id, now + 700);
-      this.broadcast("fx", { by: id, kind, damage: 0 });
+      this.strikes.delete(id);
+      me.x += me.slot ? 0.8 : -0.8; // hop back; tick() keeps it inside the ring
+      this.broadcast("fx", { by: id, kind });
       return;
     }
-    if (!Object.hasOwn(ATTACKS, kind)) return;
-    const a = ATTACKS[kind as keyof typeof ATTACKS];
+    const moves = WEAPONS[me.weapon];
+    if (!Object.hasOwn(moves, kind)) return;
+    const k = kind as "light" | "heavy" | "special", a = moves[k];
     if (me.energy < a.cost) return;
     me.energy -= a.cost; this.readyAt.set(id, now + a.cooldown);
-    let damage = 0;
+    this.strikes.set(id, { kind: k, at: now + a.windup });
+    this.broadcast("fx", { by: id, kind });
+  }
+
+  /** A swing connects after its wind-up, so the other player can guard, dodge or interrupt it. */
+  private land(id: string, kind: "light" | "heavy" | "special", now: number) {
+    const me = this.state.players.get(id);
+    if (!me) return;
+    const a = WEAPONS[me.weapon][kind];
     this.state.players.forEach((t, tid) => {
-      if (tid === id || Math.abs(t.x - me.x) > a.range || now < (this.dodgeUntil.get(tid) || 0)) return;
-      damage = t.blocking ? Math.ceil(a.damage * 0.2) : a.damage;
+      if (tid === id || this.state.phase !== "fighting" || Math.abs(t.x - me.x) > a.range || now < (this.dodgeUntil.get(tid) || 0)) return;
+      if (t.blocking && now - (this.guardAt.get(tid) || 0) < 250) {
+        this.readyAt.set(id, now + 1000); this.combo.delete(id);
+        this.broadcast("hit", { to: id, result: "parry", damage: 0 });
+        return;
+      }
+      let damage = Math.ceil(a.damage * (t.blocking ? 0.2 : 1)), result = t.blocking ? "block" : "hit";
+      if (!t.blocking) {
+        this.strikes.delete(tid);
+        const last = this.combo.get(id), n = kind === "light" ? (last && now - last.at < 1000 ? last.n + 1 : 1) : 0;
+        this.combo.set(id, { n: n % 3, at: now });
+        if (n === 3) { damage = Math.ceil(damage * 1.6); result = "combo"; }
+      }
       t.hp = Math.max(0, t.hp - damage);
+      this.broadcast("hit", { to: tid, result, damage });
       if (t.hp === 0) this.finish(me.userId, "knockout");
     });
-    this.broadcast("fx", { by: id, kind, damage });
   }
 
   private tick(dt: number) {
     if (this.state.phase !== "fighting") return;
-    const s = dt / 1000;
+    const s = dt / 1000, now = Date.now();
+    this.strikes.forEach((strike, id) => { if (now >= strike.at) { this.strikes.delete(id); this.land(id, strike.kind, now); } });
+    if (this.state.phase !== "fighting") return;
     this.state.players.forEach((f, id) => {
       const min = f.slot ? -3.4 : -4, max = f.slot ? 4 : 3.4;
       let x = Math.max(min, Math.min(max, f.x + (f.blocking ? 0 : (this.dir.get(id) || 0) * 3 * s)));
