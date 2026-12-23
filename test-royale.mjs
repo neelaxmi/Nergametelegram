@@ -33,4 +33,13 @@ const from = { x: car.x, z: car.z };
 for (let i = 0; i < 30; i++) m.step(1 / 30, { mx: 0, my: 1, yaw: 0 });
 assert.ok(Math.hypot(car.x - from.x, car.z - from.z) > 3, "car should move");
 m.act(me, "car"); assert.equal(me.state, "ground");
+// every house can be entered through its door, and walls still stop you
+const w = createMatch({ seed: 5 }).world;
+for (const h of w.houses) {
+  const [dx, dz] = [[0, -1], [0, 1], [-1, 0], [1, 0]][h.door];
+  const p = { x: h.x + dx * (h.w / 2 + 2), y: h.y, z: h.z + dz * (h.d / 2 + 2) };
+  for (let i = 0; i < 60 && !w.inside(p.x, p.z); i++) { p.x -= dx * 0.2; p.z -= dz * 0.2; w.collide(p, 0.45); }
+  assert.ok(w.inside(p.x, p.z), "door is blocked");
+}
+assert.ok(w.houses.length > 20 && w.furniture.length === w.houses.length * 4);
 console.log("royale tests passed");

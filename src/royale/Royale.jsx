@@ -2,9 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { createMatch, WEAPONS, CARS, ISLAND, SIZE } from "./sim.js";
 import { createView } from "./view.js";
 import { createAudio } from "./audio.js";
+import { SKINS } from "./models.js";
 import "./royale.css";
 
 const LOOT = { medkit: "Medkit", armor: "Armor vest" };
+const saved = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ } };
 const lootName = (l) => (l.kind === "weapon" ? WEAPONS[l.type].name : l.kind === "ammo" ? `${l.type} ammo ×${l.amount}` : LOOT[l.kind]);
 
 function drawIsland(world) {
@@ -41,6 +44,8 @@ export default function Royale({ name, onExit }) {
   const [started, setStarted] = useState(false);
   const [hud, setHud] = useState(null);
   const [bigMap, setBigMap] = useState(false);
+  const [skin, setSkin] = useState(() => saved("royale-skin", 0));
+  const [high, setHigh] = useState(() => saved("royale-high", true));
   const canvasRef = useRef(null), mapRef = useRef(null), stickRef = useRef(null), knobRef = useRef(null);
   const game = useRef(null);
 
@@ -54,7 +59,7 @@ export default function Royale({ name, onExit }) {
   useEffect(() => {
     if (!started) return;
     const match = createMatch({ seed: (Math.random() * 1e9) | 0, playerName: name || "You" });
-    const scene = createView(canvasRef.current, match), audio = createAudio(), island = drawIsland(match.world);
+    const scene = createView(canvasRef.current, match, { skin, high }), audio = createAudio(), island = drawIsland(match.world);
     const input = { mx: 0, my: 0, fire: false, zoom: false, keys: new Set() };
     const g = (game.current = { match, scene, input, feed: [], banner: "", bannerUntil: 0, hitUntil: 0, hurtUntil: 0, big: false });
     scene.view.yaw = Math.atan2(match.plane.dx, match.plane.dz); scene.view.pitch = -0.35;
@@ -74,7 +79,7 @@ export default function Royale({ name, onExit }) {
         scene.event(e);
         const far = (id) => Math.hypot(match.actors[id].x - me.x, match.actors[id].z - me.z);
         if (e.type === "shot") { audio.shot(e.weapon, far(e.by)); if (e.by === 0) { scene.view.pitch += WEAPONS[e.weapon].recoil; scene.view.shake = WEAPONS[e.weapon].recoil; } }
-        if (e.type === "hit" && e.by === 0) { g.hitUntil = now + 140; audio.tone(1400, 0.05); }
+        if (e.type === "hit" && e.by === 0) { g.damage = (now < g.damageUntil ? g.damage : 0) + e.amount; g.damageUntil = now + 700; g.hitUntil = now + 140; audio.tone(1400, 0.05); }
         if (e.type === "hit" && e.id === 0) { g.hurtUntil = now + 350; scene.view.shake = 0.03; }
         if (e.type === "pickup" && e.by === 0) audio.tone(880);
         if (e.type === "reload" && e.by === 0) audio.tone(320, 0.15);
@@ -101,7 +106,7 @@ export default function Royale({ name, onExit }) {
         zoneText: `${z.shrinking ? "Shrinking" : "Zone in"} ${Math.floor(Math.max(0, z.left) / 60)}:${String(Math.floor(Math.max(0, z.left) % 60)).padStart(2, "0")}`,
         outside: me.state !== "plane" && me.state !== "dead" && Math.hypot(me.x - z.x, me.z - z.z) > z.r,
         heading: Math.round(((scene.view.yaw * 180) / Math.PI % 360 + 360) % 360), banner: now < g.bannerUntil ? g.banner : "", feed: g.feed.filter((f) => f.until > now),
-        hit: now < g.hitUntil, hurt: now < g.hurtUntil, over: me.state === "dead" ? { place: me.placement, winner: false } : match.over ? { place: 1, winner: true } : null,
+        hit: now < g.hitUntil, damage: now < g.damageUntil ? Math.round(g.damage) : 0, indoors: !!match.world.inside(me.x, me.z), hurt: now < g.hurtUntil, over: me.state === "dead" ? { place: me.placement, winner: false } : match.over ? { place: 1, winner: true } : null,
       });
     });
 
@@ -165,7 +170,9 @@ export default function Royale({ name, onExit }) {
       <li>🔥 Hold the fire button and drag it to aim while shooting.</li>
       <li>🎒 Walk to an item and tap it to pick it up.</li>
     </ul>
-    <p className="small">Solo match against 29 bots. Practice mode: it does not give coins or rank.</p>
+    <div className="skins">{SKINS.map((k, i) => <button key={k.name} className={i === skin ? "on" : ""} style={{ "--c": k.accent }} onClick={() => { setSkin(i); save("royale-skin", i); }}><i style={{ background: k.shirt }} />{k.name}</button>)}</div>
+    <button onClick={() => { setHigh(!high); save("royale-high", !high); }}>Graphics: {high ? "HIGH" : "LOW (smoother)"}</button>
+    <p className="small">Your character has a name tag and a glowing ring. Solo match against 29 bots. Practice mode: it does not give coins or rank.</p>
     <button className="go" onClick={() => setStarted(true)}>START MATCH</button>
     <button onClick={onExit}>Back</button>
   </div>;
@@ -185,6 +192,7 @@ export default function Royale({ name, onExit }) {
       <div className="feed">{h.feed.map((f) => <p key={f.id} className={f.mine ? "mine" : ""}>{f.text}</p>)}</div>
       {h.banner && <div className="banner">{h.banner}</div>}
       {h.scoped ? <div className="scope" /> : h.state !== "plane" && h.state !== "dead" && <div className={"cross" + (h.hit ? " hit" : "")}>{h.hit ? "✕" : "+"}</div>}
+      {h.damage > 0 && <div className="damage">-{h.damage}</div>}
       {h.height !== null && <div className="altitude"><b>{h.height} m</b><small>{h.state === "chute" ? "parachute open" : "free fall"}</small></div>}
       {h.state === "plane" && <button className="jump-plane" disabled={!h.canJump} {...act("jump")}>{h.canJump ? "🪂 JUMP" : "Wait for the island"}</button>}
       {h.state === "fall" && <button className="jump-plane" {...act("chute")}>Open parachute</button>}

@@ -8,7 +8,16 @@ export const WEAPONS = {
   sniper: { name: "Sniper", ammo: "heavy", mag: 5, rate: 1.3, dmg: 80, spread: 0.002, reload: 2.8, range: 350, recoil: 0.05, zoom: 0.22, scope: true },
 };
 export const AMMO = { light: 36, medium: 45, shell: 10, heavy: 8 };
-export const CARS = { buggy: { name: "Buggy", speed: 24, accel: 14, turn: 2.2, hp: 220 }, car: { name: "Car", speed: 29, accel: 12, turn: 1.8, hp: 260 }, truck: { name: "Truck", speed: 18, accel: 8, turn: 1.3, hp: 500 } };
+export const CARS = {
+  buggy: { name: "Buggy", speed: 24, accel: 14, turn: 2.2, hp: 220, open: true },
+  sedan: { name: "Sedan", speed: 29, accel: 12, turn: 1.8, hp: 260 },
+  sports: { name: "Sports car", speed: 38, accel: 19, turn: 2, hp: 200 },
+  jeep: { name: "Jeep", speed: 25, accel: 12, turn: 1.9, hp: 340, open: true },
+  pickup: { name: "Pickup", speed: 25, accel: 11, turn: 1.6, hp: 320 },
+  van: { name: "Van", speed: 22, accel: 9, turn: 1.5, hp: 380 },
+  truck: { name: "Truck", speed: 18, accel: 8, turn: 1.3, hp: 500 },
+  bike: { name: "Bike", speed: 34, accel: 18, turn: 2.6, hp: 140, open: true },
+};
 const ZONES = [ // [radius, wait s, shrink s, damage per s]
   [170, 60, 40, 1], [100, 40, 35, 2], [55, 35, 30, 4], [28, 30, 25, 6], [10, 20, 20, 10], [0, 10, 25, 16]];
 const BOT_NAMES = "Viper Blaze Ghost Raptor Nova Cobra Hawk Zed Storm Onyx Fang Rogue Titan Echo Wolf Ash Frost Jinx Kilo Lynx Mamba Neon Orion Pyro Quake Riko Saber Talon Volt".split(" ");
@@ -30,7 +39,7 @@ export function createWorld(seed) {
     for (const p of peaks) h += p.h * Math.exp(-((x - p.x) ** 2 + (z - p.z) ** 2) / (p.r * p.r)) * (1 + 0.16 * Math.sin(x * 0.21) * Math.sin(z * 0.19));
     const nearRoad = clamp(1 - roadDist(x, z) / 18, 0, 1);
     h += (3 - h) * nearRoad * 0.75;
-    for (const v of villages) h += (3 - h) * clamp((55 - Math.hypot(x - v.x, z - v.z)) / 20, 0, 1);
+    for (const v of villages) h += (3 - h) * clamp((72 - Math.hypot(x - v.x, z - v.z)) / 20, 0, 1);
     const edge = clamp((Math.hypot(x, z) - (ISLAND - 40)) / 40, 0, 1);
     return h * (1 - edge) - 5 * edge;
   };
@@ -43,20 +52,29 @@ export function createWorld(seed) {
     return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   }
 
-  const houses = [], walls = [], spots = [];
-  for (const v of villages) for (let n = 0, tries = 0; n < 8 && tries < 80; tries++) {
-    const x = v.x + between(-42, 42), z = v.z + between(-42, 42), w = between(7, 10), d = between(7, 10);
-    if (roadDist(x, z) < 8 || houses.some((h) => Math.abs(h.x - x) < (h.w + w) / 2 + 3 && Math.abs(h.z - z) < (h.d + d) / 2 + 3)) continue;
+  const houses = [], walls = [], spots = [], furniture = [];
+  for (const v of villages) for (let n = 0, tries = 0; n < 8 && tries < 90; tries++) {
+    const x = v.x + between(-44, 44), z = v.z + between(-44, 44), w = between(8.5, 12), d = between(8.5, 12);
+    if (roadDist(x, z) < 9 || houses.some((h) => Math.abs(h.x - x) < (h.w + w) / 2 + 3.5 && Math.abs(h.z - z) < (h.d + d) / 2 + 3.5)) continue;
     const y = height(x, z), h = { x, z, y, w, d, h: 3.6, door: (R() * 4) | 0, color: (R() * 4) | 0 };
     houses.push(h); n++;
-    const t = 0.35, gap = 2.6;
-    const box = (x0, x1, z0, z1) => walls.push({ x0, x1, z0, z1, y0: y - 1, y1: y + h.h });
+    const t = 0.3, door = 2.8, win = 2;
     for (const side of [0, 1, 2, 3]) { // 0 south, 1 north, 2 west, 3 east
       const alongX = side < 2, len = alongX ? w : d, fixed = side === 0 ? z - d / 2 : side === 1 ? z + d / 2 : side === 2 ? x - w / 2 : x + w / 2, mid = alongX ? x : z;
-      const parts = side === h.door ? [[mid - len / 2, mid - gap / 2], [mid + gap / 2, mid + len / 2]] : [[mid - len / 2, mid + len / 2]];
-      for (const [a, b] of parts) alongX ? box(a, b, fixed - t / 2, fixed + t / 2) : box(fixed - t / 2, fixed + t / 2, a, b);
+      const box = (a, b, y0, y1, part) => {
+        const along = alongX ? { x0: a, x1: b, z0: fixed - t / 2, z1: fixed + t / 2 } : { x0: fixed - t / 2, x1: fixed + t / 2, z0: a, z1: b };
+        walls.push({ ...along, y0: y + y0, y1: y + y1, house: houses.length - 1, part });
+      };
+      const gap = side === h.door ? door : win;
+      box(mid - len / 2, mid - gap / 2, -1, h.h, "wall");
+      box(mid + gap / 2, mid + len / 2, -1, h.h, "wall");
+      box(mid - gap / 2, mid + gap / 2, side === h.door ? 2.6 : 2.4, h.h, "wall"); // above the opening
+      if (side !== h.door) box(mid - gap / 2, mid + gap / 2, -1, 1, "sill");
     }
-    for (let k = 0; k < 3; k++) spots.push({ x: x + between(-w / 2 + 1.2, w / 2 - 1.2), z: z + between(-d / 2 + 1.2, d / 2 - 1.2) });
+    // furniture in the corners, clear of the door and windows
+    const kinds = ["bed", "table", "sofa", "cupboard"];
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], k) => furniture.push({ x: x + sx * (w / 2 - 1.15), z: z + sz * (d / 2 - 1.15), y, r: 0.75, kind: kinds[(k + h.color) % 4], turn: sx > 0 ? -Math.PI / 2 : Math.PI / 2 }));
+    for (let k = 0; k < 3; k++) spots.push({ x: x + between(-w / 2 + 2.4, w / 2 - 2.4), z: z + between(-d / 2 + 2.4, d / 2 - 2.4) });
   }
   const trees = [], rocks = [];
   for (let tries = 0; trees.length < 1100 && tries < 9000; tries++) {
@@ -74,13 +92,15 @@ export function createWorld(seed) {
   const cells = new Map(), key = (x, z) => `${Math.floor(x / 16)},${Math.floor(z / 16)}`;
   const put = (x0, x1, z0, z1, item) => { for (let i = Math.floor(x0 / 16); i <= Math.floor(x1 / 16); i++) for (let j = Math.floor(z0 / 16); j <= Math.floor(z1 / 16); j++) { const k = `${i},${j}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(item); } };
   for (const w of walls) put(w.x0 - 3, w.x1 + 3, w.z0 - 3, w.z1 + 3, w);
-  for (const c of [...trees, ...rocks]) put(c.x - 4, c.x + 4, c.z - 4, c.z + 4, c);
+  for (const c of [...trees, ...rocks, ...furniture]) put(c.x - 4, c.x + 4, c.z - 4, c.z + 4, c);
   const near = (x, z) => cells.get(key(x, z)) || [];
 
   /** Pushes a circle out of walls, trees and rocks. Returns how far it was moved. */
   function collide(p, radius) {
     let moved = 0;
     for (const o of near(p.x, p.z)) {
+      // openings: parts of a wall above head height do not block walking
+      if (o.x0 !== undefined && p.y !== undefined && (o.y0 > p.y + 1.2 || o.y1 < p.y + 0.2)) continue;
       let cx, cz, min = radius;
       if (o.x0 !== undefined) { cx = clamp(p.x, o.x0, o.x1); cz = clamp(p.z, o.z0, o.z1); } else { cx = o.x; cz = o.z; min += o.r; }
       const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
@@ -93,6 +113,7 @@ export function createWorld(seed) {
   function raycast(o, d, max) {
     let best = max;
     for (const w of walls) {
+      if (Math.abs(w.x0 - o.x) > best + 14 || Math.abs(w.z0 - o.z) > best + 14) continue;
       let t0 = 0, t1 = best;
       for (const [s, v, lo, hi] of [[o.x, d.x, w.x0, w.x1], [o.y, d.y, w.y0, w.y1], [o.z, d.z, w.z0, w.z1]]) {
         if (Math.abs(v) < 1e-8) { if (s < lo || s > hi) t0 = Infinity; continue; }
@@ -117,7 +138,8 @@ export function createWorld(seed) {
     }
     return best;
   }
-  return { seed, height, roadDist, villages, roads, houses, walls, trees, rocks, spots, peaks, collide, raycast };
+  const inside = (x, z) => houses.find((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(z - h.z) < h.d / 2) || null;
+  return { seed, height, roadDist, villages, roads, houses, walls, furniture, trees, rocks, spots, peaks, collide, raycast, inside };
 }
 
 function raySphere(o, d, c, r) {
@@ -156,8 +178,8 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
     else if (r < 0.92) { const type = pick(Object.keys(AMMO)); drop("ammo", s.x, s.z, { type, amount: AMMO[type] }); }
   }
   const carTypes = Object.keys(CARS);
-  for (let i = 0; i < 18; i++) {
-    const [a, b] = world.roads[i % world.roads.length], t = between(0.2, 0.8), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, type = carTypes[i % 3];
+  for (let i = 0; i < 32; i++) {
+    const [a, b] = world.roads[i % world.roads.length], t = between(0.12, 0.88), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, type = carTypes[i % carTypes.length];
     vehicles.push({ id: i, type, x, z, y: world.height(x, z), yaw: Math.atan2(b.x - a.x, b.z - a.z), speed: 0, hp: CARS[type].hp, driver: null, dead: false });
   }
 

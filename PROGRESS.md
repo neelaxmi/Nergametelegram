@@ -72,3 +72,9 @@ Test against real Firestore (or the emulator) with two Telegram accounts, then a
 ## Run locally
 Server: `cd server && npm i && ALLOW_DEMO_MODE=true npm run dev`
 Frontend: `npm i && npm run dev`, then open two tabs.
+
+## Island Royale graphics update
+- Detailed procedural characters (4 skins), name tag and ring so you can find yourself.
+- Enterable furnished houses; buggy, sedan, sports car, jeep, pickup, van, truck and bike.
+- New sky, sun, shadows, ground/road textures, plants, sea, shooting effects; Graphics HIGH/LOW toggle.
+- Checked in headless Chromium only, not on a real tablet.
