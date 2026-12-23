@@ -15,23 +15,25 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
   const [note, setNote] = useState("");
 
   function attach(r) {
-    let reported = false;
+    let reported = false, ended = false;
+    arenaRef.current?.demo(false);
     room.current = r;
     r.onStateChange((s) => {
-      const players = [...s.players.entries()].map(([id, f]) => ({ id, slot: f.slot, x: f.x, name: f.nickname, userId: f.userId, hp: f.hp, energy: Math.floor(f.energy) }));
-      players.forEach((p) => { const m = p.slot ? arenaRef.current?.p2 : arenaRef.current?.p1; if (m) m.root.position.x = p.x; });
+      const players = [...s.players.entries()].map(([id, f]) => ({ id, slot: f.slot, x: f.x, blocking: f.blocking, name: f.nickname, userId: f.userId, hp: f.hp, energy: Math.floor(f.energy) }));
+      players.forEach((p) => arenaRef.current?.set(p.slot, p));
+      if (s.phase === "finished" && !ended && s.reason !== "unavailable") { ended = true; arenaRef.current?.end(players.find((p) => p.userId === s.winner)?.slot ?? -1); }
       if (s.phase === "finished" && !reported) { reported = true; onFinished?.(); }
       setView({ phase: s.phase, time: Math.ceil(s.timeLeft), winner: s.winner, reason: s.reason, players });
     });
-    r.onMessage("fx", ({ by }) => {
-      const a = arenaRef.current, slot = r.state.players.get(by)?.slot;
-      if (a) a.punch(slot ? a.p2 : a.p1, slot ? a.p1 : a.p2);
+    r.onMessage("fx", ({ by, kind, damage }) => {
+      const slot = r.state.players.get(by)?.slot;
+      if (slot !== undefined) arenaRef.current?.act(slot, kind, damage);
     });
     r.onLeave(async (c) => {
       if (c === 1000 || room.current !== r) return;
       setNote("Reconnecting…");
       try { await new Promise((ok) => setTimeout(ok, 1500)); attach(await new Client(url).reconnect(r.reconnectionToken)); setNote(""); }
-      catch { setNote("Connection lost"); setView(null); }
+      catch { setNote("Connection lost"); setView(null); arenaRef.current?.demo(true); }
     });
   }
 
@@ -60,7 +62,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
     } catch (e) { setNote(e.message || "Could not connect"); }
   }
 
-  function leave() { const r = room.current; room.current = null; r?.leave(); setView(null); setNote(""); }
+  function leave() { const r = room.current; room.current = null; r?.leave(); arenaRef.current?.demo(true); setView(null); setNote(""); }
   useEffect(() => () => { room.current?.leave(); }, []);
   // Opened from a friend's invite.
   useEffect(() => { if (invited) join("code"); }, []);
