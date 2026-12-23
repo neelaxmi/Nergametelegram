@@ -12,7 +12,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 await wait(500);
 console.log("phase", a.state.phase, "same room", a.roomId === b.roomId);
 a.send("move", 1); b.send("move", -1); await wait(1500);
-a.send("action", "heavy"); await wait(300);
+a.send("action", "heavy"); await wait(700);
 console.log("hp", [...a.state.players.values()].map((p) => p.hp));
 await c.joinOrCreate("ranked_duel", { demoId: "x" }).then(() => console.log("BAD: direct join"), (e) => console.log("direct join refused:", e.message));
 process.exit(0);
