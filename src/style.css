@@ -29,3 +29,6 @@ input,select,textarea{font:500 13px Inter,system-ui;color:#f6f1ff;background:#0d
 .tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#0e0918ee;border-top:1px solid #4a2d66;z-index:10}
 .tabbar button{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:3px;border-color:transparent;background:none;color:#8b7c9d;font-size:10px}
 .tabbar button.on{color:#e9d5ff;background:#2a1643;border-color:#a855f7}
+.app-shell[hidden]{display:none}
+.royale-card{display:flex;flex-direction:column;gap:4px;width:100%;margin:12px 0;text-align:left;padding:15px;background:linear-gradient(120deg,#0f4c75,#5b21b6 70%,#b45309);border-color:#ffd23f}
+.royale-card b{font:900 26px 'Barlow Condensed',sans-serif;letter-spacing:1px}.royale-card span{font-size:11px;color:#e8dcff}

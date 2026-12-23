@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Swords, Trophy, Coins, Gift, UserRound, Crown } from "lucide-react";
 import { createArena } from "./game/arena";
 import LivePvp from "./LivePvp";
@@ -6,6 +6,7 @@ import Events from "./Events";
 import { Me, Ranks } from "./Dashboard";
 import Admin from "./Admin";
 
+const Royale = lazy(() => import("./royale/Royale"));
 const tg = window.Telegram?.WebApp;
 const initData = tg?.initData || "";
 
@@ -24,6 +25,7 @@ export default function App() {
   const canvasRef = useRef(null);
   const arenaRef = useRef(null);
   const [tab, setTab] = useState("battle");
+  const [royale, setRoyale] = useState(false);
   const [account, setAccount] = useState(null);
   const [message, setMessage] = useState("Connecting to arena…");
 
@@ -47,7 +49,9 @@ export default function App() {
   const player = account?.player;
   const tabs = [["battle", "Battle", Swords], ["events", "Events", Gift], ["ranks", "Ranks", Trophy], ["me", "Me", UserRound], ...(account?.isAdmin ? [["admin", "Admin", Crown]] : [])];
 
-  return <main className="app-shell">
+  return <>
+    {royale && <Suspense fallback={<p className="notice">Loading…</p>}><Royale name={player?.nickname} onExit={() => setRoyale(false)} /></Suspense>}
+    <main className="app-shell" hidden={royale}>
     <header className="topbar">
       <div className="brand"><div className="brand-mark">⚔</div><div><strong>CRYPTO <span>BATTLE</span></strong><small>ARENA</small></div></div>
       <div className="top-actions">{player && <span className={`tier tier-${player.tier}`}>{player.tier}</span>}<div className="coin-pill"><Coins size={16} /> {player?.coins ?? 0}</div></div>
@@ -56,6 +60,7 @@ export default function App() {
 
     {/* Stays mounted so that a running fight is not dropped when the tab changes. */}
     <div hidden={tab !== "battle"}>
+      <button className="royale-card" onClick={() => setRoyale(true)}><b>🪂 ISLAND ROYALE</b><span>Plane drop · loot · guns · vehicles · last one standing</span></button>
       <section className="battle-card">
         <div className="canvas-wrap"><canvas ref={canvasRef} /></div>
       </section>
@@ -70,5 +75,6 @@ export default function App() {
     <nav className="tabbar">
       {tabs.map(([id, label, Icon]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon size={19} /><span>{label}</span></button>)}
     </nav>
-  </main>;
+  </main>
+  </>;
 }

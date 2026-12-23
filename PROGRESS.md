@@ -1,5 +1,11 @@
 # Implementation status
 
+## Added: Island Royale (`src/royale/`)
+- Solo battle royale against 29 bots: plane drop, parachute, loot, five guns, three vehicles, shrinking zone, touch and keyboard controls.
+- Runs entirely in the browser. It gives no coins or rank, because a client result cannot be trusted.
+- `node test-royale.mjs` plays full matches without rendering.
+- Not done: online multiplayer royale, house interiors beyond walls and floor, frame rate tested on real devices.
+
 ## Added: platform features
 - Rank tiers Bronze to Legendary (`lib/ranks.js`).
 - Telegram webhook (`api/telegram-webhook.js`): /start, /profile, /leaderboard, /referral, challenge invites.
