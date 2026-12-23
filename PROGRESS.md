@@ -1,5 +1,18 @@
 # Implementation status
 
+## Added: platform features
+- Rank tiers Bronze to Legendary (`lib/ranks.js`).
+- Telegram webhook (`api/telegram-webhook.js`): /start, /profile, /leaderboard, /referral, challenge invites.
+- Referrals (level 1 and 2), paid after the new player's first finished paid match.
+- Tournaments (weekly/monthly points league on ranked matches, not brackets) and giveaways.
+- Admin tab for `ADMIN_USER_IDS`: stats, players, ban, coins, rating, events, announcements, settings.
+- Anti-farming: the same pair earns rewards at most 3 times a day (configurable). Challenges are not capped.
+- Not done: tested against real Firebase or Telegram, load testing, shared rate limiting, real-money play (deliberately excluded).
+- Older sections below may describe the earlier UI.
+
+---
+# Implementation status
+
 ## Done (server and frontend builds pass; ranked flow run live with two demo clients)
 - Colyseus `onAuth` verifies Telegram initData (HMAC, 24 h expiry). Demo login only if ALLOW_DEMO_MODE=true and NODE_ENV is not production.
 - Real-time, server-controlled 1v1: movement, range, light/heavy/special, block, dodge, cooldowns, energy, 90 s timeout/draw, 15 s reconnect, forfeit, message rate limit.

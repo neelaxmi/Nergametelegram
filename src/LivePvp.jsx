@@ -1,21 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Client } from "colyseus.js";
 import Challenges from "./Challenges";
+import { share } from "./Dashboard";
 
 const url = import.meta.env.VITE_COLYSEUS_SERVER_URL || "ws://localhost:2567";
 const demoId = Math.random().toString(36).slice(2, 10);
 
-export default function LivePvp({ arenaRef }) {
+const invited = new URLSearchParams(location.search).get("room") || "";
+
+export default function LivePvp({ arenaRef, botUsername, onFinished }) {
   const room = useRef(null);
   const [view, setView] = useState(null);
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(invited);
   const [note, setNote] = useState("");
 
   function attach(r) {
+    let reported = false;
     room.current = r;
     r.onStateChange((s) => {
       const players = [...s.players.entries()].map(([id, f]) => ({ id, slot: f.slot, x: f.x, name: f.nickname, userId: f.userId, hp: f.hp, energy: Math.floor(f.energy) }));
       players.forEach((p) => { const m = p.slot ? arenaRef.current?.p2 : arenaRef.current?.p1; if (m) m.root.position.x = p.x; });
+      if (s.phase === "finished" && !reported) { reported = true; onFinished?.(); }
       setView({ phase: s.phase, time: Math.ceil(s.timeLeft), winner: s.winner, reason: s.reason, players });
     });
     r.onMessage("fx", ({ by }) => {
@@ -57,27 +62,44 @@ export default function LivePvp({ arenaRef }) {
 
   function leave() { const r = room.current; room.current = null; r?.leave(); setView(null); setNote(""); }
   useEffect(() => () => { room.current?.leave(); }, []);
+  // Opened from a friend's invite.
+  useEffect(() => { if (invited) join("code"); }, []);
+  const roomCode = note.startsWith("Room code: ") ? note.slice(11) : "";
 
   const send = (t, v) => room.current?.send(t, v);
   const hold = (t, on, off) => ({ onPointerDown: () => send(t, on), onPointerUp: () => send(t, off), onPointerLeave: () => send(t, off), onPointerCancel: () => send(t, off) });
 
-  return <div className="panel">
-    <div className="panel-title">LIVE PVP</div>
-    <button onClick={() => join("quick")}>Quick Match</button> <button onClick={() => join("ranked")}>Ranked</button> <button onClick={() => join("create")}>Create Private</button>{" "}
-    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Room code" /> <button onClick={() => join("code")}>Join</button>
-    <p>{note}</p>
-    {!view && note.startsWith("Searching") && <button onClick={leave}>Cancel</button>}
-    {view && <>
-      <p>{view.phase === "waiting" ? "Waiting for opponent…" : `${view.phase} · ${view.time}s`}</p>
-      {view.players.map((p) => <p key={p.id}>{p.name}{p.id === room.current?.sessionId ? " (you)" : ""}: HP {p.hp} · Energy {p.energy}</p>)}
-      {view.phase === "fighting" && <div>
-        <button {...hold("move", -1, 0)}>◀</button> <button {...hold("move", 1, 0)}>▶</button> <button {...hold("block", true, false)}>Block</button>{" "}
-        {["light", "heavy", "special", "dodge"].map((k) => <button key={k} onClick={() => send("action", k)}>{k}</button>)}
-      </div>}
-      {view.phase === "finished" && view.reason !== "unavailable" && <p>{!view.winner ? "Draw" : view.players.find((p) => p.userId === view.winner)?.id === room.current?.sessionId ? "Victory" : "Defeat"} ({view.reason})</p>}
-      {view.reason === "unavailable" && <p>This challenge could not start.</p>}
-      <button onClick={leave}>Leave</button>
-    </>}
-    <Challenges url={url} onFight={(id) => join("challenge", id)} />
-  </div>;
+  const mine = (p) => p.id === room.current?.sessionId;
+  return <>
+    <div className="panel">
+      <div className="panel-title">ONLINE 1V1 <span>FREE BATTLE</span></div>
+      {!view && <>
+        <div className="modes">
+          <button className="primary" onClick={() => join("quick")}>⚡ Quick Match</button>
+          <button className="primary" onClick={() => join("ranked")}>🏆 Ranked</button>
+          <button onClick={() => join("create")}>⚔️ Challenge a friend</button>
+        </div>
+        <div className="join"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Room code" /> <button onClick={() => join("code")}>Join</button></div>
+      </>}
+      {note && <p>{note}</p>}
+      {!view && note.startsWith("Searching") && <button onClick={leave}>Cancel</button>}
+      {roomCode && botUsername && <button onClick={() => share(`https://t.me/${botUsername}?start=room_${roomCode}`, "I challenge you! ⚔️")}>Send challenge in Telegram</button>}
+      {view && <>
+        <p className="phase">{view.phase === "waiting" ? "Waiting for opponent…" : `${view.phase} · ${view.time}s`}</p>
+        {view.players.map((p) => <div className="fighter" key={p.id}>
+          <div className="row"><b className="grow">{p.name}{mine(p) ? " (you)" : ""}</b><span>HP {p.hp} · Energy {p.energy}</span></div>
+          <div className="health-track"><div className={`health-fill ${p.slot ? "cyan-fill" : "purple-fill"}`} style={{ width: p.hp + "%" }} /></div>
+        </div>)}
+        {view.phase === "fighting" && <div className="pad">
+          <button {...hold("move", -1, 0)}>◀</button><button {...hold("block", true, false)}>🛡 Block</button><button {...hold("move", 1, 0)}>▶</button>
+          <button onClick={() => send("action", "light")}>👊 Light</button><button onClick={() => send("action", "heavy")}>💥 Heavy</button><button onClick={() => send("action", "dodge")}>💨 Dodge</button>
+          <button className="primary wide" onClick={() => send("action", "special")}>⚡ Special</button>
+        </div>}
+        {view.phase === "finished" && view.reason !== "unavailable" && <p className="result">{!view.winner ? "DRAW" : view.players.some((p) => p.userId === view.winner && mine(p)) ? "VICTORY" : "DEFEAT"} <small>({view.reason})</small></p>}
+        {view.reason === "unavailable" && <p>This challenge could not start.</p>}
+        <button onClick={leave}>Leave</button>
+      </>}
+    </div>
+    <div className="panel"><Challenges url={url} onFight={(id) => join("challenge", id)} /></div>
+  </>;
 }

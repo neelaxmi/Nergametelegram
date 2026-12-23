@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
-import { getFirestore, admin } from "./firebase.js";
+import { getFirestore } from "./firebase.js";
 import { ACTIONS, runQuery } from "../lib/queries.js";
+import { PLATFORM_ACTIONS, UserError, ensurePlayer, getSettings, runPlatform } from "../lib/platform.js";
+import { tierOf, nextTier } from "../lib/ranks.js";
+import { sendMessage } from "../lib/telegram.js";
 
 const hits = new Map();
 // Best effort only: each serverless instance keeps its own count.
@@ -34,7 +37,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST required" });
   const action = String(req.query.action || req.body?.action || "bootstrap");
-  if (!["bootstrap", "saveMatch", ...ACTIONS].includes(action)) return res.status(400).json({ error: "Unknown action" });
+  if (!["bootstrap", "saveMatch", ...ACTIONS, ...PLATFORM_ACTIONS].includes(action)) return res.status(400).json({ error: "Unknown action" });
 
   const user = verifyTelegramInitData(req.headers["x-telegram-init-data"] || "", process.env.TELEGRAM_BOT_TOKEN);
   const demoAllowed = process.env.ALLOW_DEMO_MODE === "true";
@@ -48,26 +51,23 @@ export default async function handler(req, res) {
 
   try {
     const db = getFirestore();
-    const playerRef = db.collection("players").doc(identity.id);
+    // Admin rights need a real Telegram login; the demo user never gets them.
+    const isAdmin = !!user && (process.env.ADMIN_USER_IDS || "").split(",").map((x) => x.trim()).includes(user.id);
+    const existing = (await db.collection("players").doc(identity.id).get()).data();
+    if (existing?.banned) return res.status(403).json({ error: "Your account is banned." });
+    if (!isAdmin && (await getSettings(db)).maintenance) return res.status(503).json({ error: "The arena is under maintenance. Try again later." });
     if (action === "bootstrap") {
-      await db.runTransaction(async (tx) => {
-        const existing = await tx.get(playerRef);
-        const now = admin.firestore.FieldValue.serverTimestamp();
-        tx.set(playerRef, {
-          telegramId: identity.id,
-          username: identity.username,
-          displayName: identity.first_name,
-          updatedAt: now,
-          rating: existing.get("rating") ?? 1000,
-          ...(existing.exists ? {} : { coins: 0, xp: 0, wins: 0, losses: 0, createdAt: now })
-        }, { merge: true });
-      });
-      const snap = await playerRef.get();
-      const data = snap.data() || {};
-      return res.status(200).json({ ok: true, player: { id: identity.id, nickname: data.displayName || identity.first_name, coins: Number(data.coins || 0), xp: Number(data.xp || 0), wins: Number(data.wins || 0), losses: Number(data.losses || 0) } });
+      const data = await ensurePlayer(db, identity);
+      const rating = Number(data.rating ?? 1000);
+      return res.status(200).json({ ok: true, isAdmin, botUsername: process.env.BOT_USERNAME || "", player: { id: identity.id, nickname: data.displayName, coins: Number(data.coins || 0), xp: Number(data.xp || 0), wins: Number(data.wins || 0), losses: Number(data.losses || 0), rating, tier: tierOf(rating), next: nextTier(rating) } });
     }
-    return res.status(200).json({ ok: true, ...(await runQuery(db, identity.id, action, req.body?.data || {})) });
+    const body = req.body?.data || {};
+    const result = ACTIONS.includes(action)
+      ? await runQuery(db, identity.id, action, body)
+      : await runPlatform(db, identity.id, action, body, { isAdmin, send: sendMessage });
+    return res.status(200).json({ ok: true, ...result });
   } catch (error) {
+    if (error instanceof UserError) return res.status(400).json({ error: error.message });
     console.error("API error:", error);
     return res.status(503).json({ error: "Firebase backend unavailable or not configured." });
   }

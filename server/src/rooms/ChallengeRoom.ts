@@ -16,7 +16,7 @@ export class ChallengeRoom extends BattleRoom {
   }
 
   async onAuth(c: Client, options: any): Promise<Identity> {
-    const user = super.onAuth(c, options) as Identity;
+    const user = await super.onAuth(c, options);
     if (!/^[\w-]{1,64}$/.test(this.challengeId)) throw new ServerError(404, "Challenge not found");
     const data = (await getFirestore().collection("challenges").doc(this.challengeId).get()).data();
     if (!data || data.status !== "active" || data.deadline <= Date.now() || ![data.creatorId, data.opponentId].includes(user.id))

@@ -1,6 +1,6 @@
 import { Room, Client, ServerError, matchMaker } from "@colyseus/core";
 import { authenticate, Identity } from "../auth.js";
-import { getFirestore } from "../firebase.js";
+import { assertAllowed } from "../access.js";
 
 type Waiting = { client: Client; user: Identity; rating: number; since: number };
 
@@ -15,8 +15,8 @@ export class RankedQueue extends Room {
     const user = authenticate(options);
     if (!user) throw new ServerError(401, "Telegram authentication failed");
     if (user.id.startsWith("demo-")) return { user, rating: 1000 };
-    const snap = await getFirestore().collection("players").doc(user.id).get();
-    return { user, rating: Number(snap.get("rating") ?? 1000) };
+    const data = await assertAllowed(user.id);
+    return { user, rating: Number(data.rating ?? 1000) };
   }
 
   onJoin(client: Client, _o: unknown, auth: { user: Identity; rating: number }) {

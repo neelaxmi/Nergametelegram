@@ -1,14 +1,8 @@
 import assert from "node:assert";
+import { fakeFirestore } from "./fake-firestore.js";
 import { recordMatch } from "./src/economy.js";
 
-const store = new Map<string, any>();
-const db = {
-  collection: (c: string) => ({ doc: (d: string) => `${c}/${d}` }),
-  runTransaction: async (fn: any) => fn({
-    get: async (k: string) => ({ exists: store.has(k), data: () => store.get(k) }),
-    set: (k: string, v: any) => store.set(k, { ...store.get(k), ...v }),
-  }),
-};
+const { db, store } = fakeFirestore();
 const m = { matchId: "m1", winner: "a", reason: "knockout", rewarded: true, userIds: ["a", "b"] };
 assert.equal(await recordMatch(m, db), true);
 assert.equal(await recordMatch(m, db), false);

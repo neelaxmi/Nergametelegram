@@ -15,15 +15,15 @@ export function createArena(canvas) {
   hemi.intensity = 0.75;
   const purple = new PointLight("purple-rim", new Vector3(-4, 5, -2), scene);
   purple.diffuse = new Color3(0.55, 0.12, 1);
-  purple.intensity = 42;
+  purple.intensity = 7;
   const cyan = new PointLight("cyan-rim", new Vector3(4, 4, 2), scene);
   cyan.diffuse = new Color3(0.05, 0.65, 1);
-  cyan.intensity = 28;
+  cyan.intensity = 5;
 
   const floor = MeshBuilder.CreateGround("arena-floor", { width: 13, height: 9 }, scene);
   const floorMat = new StandardMaterial("floor-mat", scene);
   floorMat.diffuseColor = new Color3(0.07, 0.055, 0.11);
-  floorMat.specularColor = new Color3(0.6, 0.3, 0.9);
+  floorMat.specularColor = new Color3(0.15, 0.08, 0.25);
   floor.material = floorMat;
 
   for (let i = -5; i <= 5; i++) {
@@ -79,7 +79,6 @@ export function createArena(canvas) {
   p2.root.rotation.y = Math.PI;
 
   const glow = MeshBuilder.CreateTorus("arena-ring", { diameter: 8.5, thickness: 0.035, tessellation: 96 }, scene);
-  glow.rotation.x = Math.PI / 2;
   glow.position.y = 0.04;
   const ringMat = new StandardMaterial("ring-mat", scene);
   ringMat.emissiveColor = new Color3(0.48, 0.12, 0.85);
@@ -90,7 +89,7 @@ export function createArena(canvas) {
     frame += engine.getDeltaTime() / 1000;
     p1.root.position.y = Math.sin(frame * 2.1) * 0.025;
     p2.root.position.y = Math.sin(frame * 2.1 + 1) * 0.025;
-    glow.rotation.z += 0.0008;
+    glow.rotation.y += 0.0008;
   });
 
   engine.runRenderLoop(() => scene.render());

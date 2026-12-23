@@ -3,6 +3,7 @@ import { Schema, type, MapSchema } from "@colyseus/schema";
 import { randomUUID } from "node:crypto";
 import { recordMatch } from "../economy.js";
 import { authenticate, Identity } from "../auth.js";
+import { assertAllowed } from "../access.js";
 
 class Fighter extends Schema {
   @type("string") userId = "";
@@ -48,11 +49,12 @@ export class BattleRoom extends Room<ArenaState> {
     this.setSimulationInterval((dt) => this.tick(dt), 50);
   }
 
-  onAuth(_c: Client, options: any): Identity | Promise<Identity> {
+  async onAuth(_c: Client, options: any): Promise<Identity> {
     // Ranked seats come only from RankedQueue, which supplies the identity itself.
     if (this.roomName === "ranked_duel") throw new ServerError(403, "Use the ranked queue");
     const user = authenticate(options);
     if (!user) throw new ServerError(401, "Telegram authentication failed");
+    await assertAllowed(user.id);
     return user;
   }
 

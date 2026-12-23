@@ -27,15 +27,9 @@ PostgreSQL/Supabase are no longer part of the selected architecture. Google Apps
 - `database/FIRESTORE_MODEL.md` describing the planned collections, RTDB presence paths and security invariants.
 - `.env.example` files for Vercel and the Colyseus service.
 
-## Important implementation status
+## Status
 
-This is an architecture update and integration foundation, **not a completed online PvP launch**.
-
-- The current React combat UI still runs a local CPU demo. It is not yet connected to Colyseus.
-- Colyseus room identity currently has a TODO: the join handshake must verify Telegram `initData` server-side. Do not expose the game server publicly for competitive play until this is implemented.
-- Firebase Admin is initialized in both trusted server environments. The full match persistence, wallet ledger, idempotent rewards, matchmaking, tournament, giveaway and admin workflows are not yet implemented.
-- Client `saveMatch` is intentionally rejected. The browser cannot award itself XP or coins.
-- Real-money entry fees, cash prizes and crypto deposits/withdrawals remain disabled pending legal/regulatory, provider and security review.
+See `PROGRESS.md`. Virtual coins only: they cannot be bought or cashed out.
 
 ## 1. Create Firebase project
 
@@ -44,7 +38,7 @@ This is an architecture update and integration foundation, **not a completed onl
 3. Enable **Realtime Database** and copy its database URL.
 4. In Project Settings → Service Accounts, generate a private key for server-side Admin SDK use. Store it securely; never commit it.
 5. Apply this repository's Firestore rules (`firestore.rules`) and Realtime Database rules (`database.rules.json`). They deny all direct browser access. Trusted Admin SDK server code bypasses these rules.
-6. For a local Firebase CLI rules deploy, install Firebase CLI and run `firebase deploy --only firestore:rules,database` from this folder after selecting your project with `firebase use --add`.
+6. For a local Firebase CLI rules deploy, install Firebase CLI and run `firebase deploy --only firestore,database` from this folder after selecting your project with `firebase use --add`.
 
 ## 2. Configure Vercel API
 
@@ -85,3 +79,10 @@ Keep GAS only for non-authoritative automation such as admin notifications or sc
 ## Verification and remaining work
 
 Before competitive testing: implement Telegram identity verification in the Colyseus handshake; connect the React client to Colyseus; persist verified match results; add atomic Firestore wallet + ledger transactions; implement matchmaking/reconnect/timeout handling; then implement ranked seasons, private challenges, tournaments, sponsor-funded prizes, giveaways, admin RBAC, rate limits, moderation and monitoring. Load-test the WebSocket service and review Firebase rules and server credentials before launch.
+
+## 6. Bot and admin setup
+
+1. On Vercel set `BOT_USERNAME`, `APP_URL`, `TELEGRAM_WEBHOOK_SECRET` and `ADMIN_USER_IDS`, then redeploy.
+2. Open this once in a browser, with your values:
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<APP_URL>/api/telegram-webhook&secret_token=<SECRET>`
+3. Send `/profile` to the bot to see your Gaming ID, which is the value for `ADMIN_USER_IDS`.

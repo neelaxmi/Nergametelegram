@@ -1,5 +1,6 @@
 import { Room, Client, ServerError } from "@colyseus/core";
 import { authenticate, Identity } from "../auth.js";
+import { assertAllowed } from "../access.js";
 import { ChallengeError, createChallenge, acceptChallenge, cancelChallenge, listChallenges, expireChallenges } from "../challenges.js";
 
 /** Request/response room for creating, accepting and cancelling challenges. */
@@ -15,10 +16,11 @@ export class ChallengeLobby extends Room {
     this.onMessage("cancel", (c, m) => this.run(c, (u) => cancelChallenge(u.id, String(m?.id))));
   }
 
-  onAuth(_c: Client, options: any): Identity {
+  async onAuth(_c: Client, options: any): Promise<Identity> {
     const user = authenticate(options);
     // Demo users have no wallet, so they cannot stake anything.
     if (!user || user.id.startsWith("demo-")) throw new ServerError(401, "Open through Telegram to use challenges");
+    await assertAllowed(user.id);
     return user;
   }
 
@@ -33,6 +35,7 @@ export class ChallengeLobby extends Room {
   private async handle(client: Client, work?: (user: Identity) => Promise<unknown>) {
     const user = client.auth as Identity;
     try {
+      await assertAllowed(user.id);
       await expireChallenges();
       await work?.(user);
       client.send("list", await listChallenges(user.id));
