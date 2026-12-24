@@ -91,3 +91,10 @@ Frontend: `npm i && npm run dev`, then open two tabs.
 - Gems are never staked, won, converted to coins, transferred or withdrawn. Keep it that way (India bans online money games).
 - Bot commands: /terms, /paysupport <message> (goes to ADMIN_USER_IDS), admin /refund <player id> <payment id>.
 - Code: `lib/gems.js`, `server/src/gems.ts`, test `test-gems.mjs`. Not tested with a real Stars payment.
+
+## Anti-cheat, bot menu, credits
+- The game server decides hits, rewards and balances. It also records players who send impossible controls (`cheatFlags`), removes them after repeated tries, and flags unusual head-shot rates for review. Aimbots and wall hacks cannot be fully prevented.
+- Bot: /start menu with buttons, /developer. Admin: /setup (run once), /flags, /ban <id>, /unban <id>.
+- Developer: Saksham · Owner: Neelaxmi Edtech · https://neelaxmi.vercel.app
+- Keep `ALLOW_DEMO_MODE=false` in production.
+- Test: `npx --prefix server tsx test-bot.mjs`. Redeploy both Vercel and the game server.

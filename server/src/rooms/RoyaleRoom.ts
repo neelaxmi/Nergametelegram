@@ -5,6 +5,7 @@ import { authenticate, Identity } from "../auth.js";
 import { assertAllowed } from "../access.js";
 import { MIN_FEE, MAX_FEE, balanceOf, startTeamMatch, settleTeamMatch } from "../teams.js";
 import { spendGems } from "../gems.js";
+import { Watch, flag, suspiciousAim } from "../anticheat.js";
 import { createMatch, applyBoost, BOOSTS, WEAPONS } from "../royale/sim.js";
 
 const TEAM_SIZES = [1, 2, 4, 5, 10];
@@ -42,6 +43,8 @@ export class RoyaleRoom extends Room<LobbyState> {
   private lootIds = new Set<number>();
   private carSeen: string[] = [];
   private since = 0;
+  private watch = new Watch();
+  private aimStats = new Map<number, { hits: number; heads: number }>();
   maxMessagesPerSecond = 60;
 
   async onCreate(options: any) {
@@ -67,6 +70,9 @@ export class RoyaleRoom extends Room<LobbyState> {
     this.onMessage("input", (c, m) => {
       const id = this.actorOf.get(c.sessionId);
       if (id === undefined) return;
+      // The real app only sends finite numbers in these ranges.
+      const sane = (v: unknown, lim: number) => v === undefined || (Number.isFinite(v) && Math.abs(v as number) <= lim);
+      if (!sane(m?.mx, 2.01) || !sane(m?.my, 2.01) || !sane(m?.yaw, 1e6)) this.watch.strike(c, this.users.get(c.sessionId)!, "impossible controls");
       const num = (v: unknown, lim: number) => (Number.isFinite(v) ? Math.max(-lim, Math.min(lim, v as number)) : 0);
       const aim = m?.aim && { x: num(m.aim.x, 1), y: num(m.aim.y, 1), z: num(m.aim.z, 1) };
       const length = aim ? Math.hypot(aim.x, aim.y, aim.z) : 0;
@@ -75,7 +81,8 @@ export class RoyaleRoom extends Room<LobbyState> {
     });
     this.onMessage("act", (c, m) => {
       const id = this.actorOf.get(c.sessionId);
-      if (id === undefined || !this.match || !ACTIONS.includes(m?.name)) return;
+      if (id === undefined || !this.match) return;
+      if (!ACTIONS.includes(m?.name)) return this.watch.strike(c, this.users.get(c.sessionId)!, "unknown action");
       this.match.act(this.match.actors[id], m.name, m.value === 0 || m.value === 1 ? m.value : -1);
     });
     this.onMessage("sync", (c) => this.sendInit(c)); // after a reconnect
@@ -115,7 +122,7 @@ export class RoyaleRoom extends Room<LobbyState> {
     if (actor === undefined || this.state.phase === "finished") return;
     this.inputs.delete(actor);
     try {
-      if (consented) throw new Error("left");
+      if (consented || this.watch.kicked.has(id)) throw new Error("left");
       await this.allowReconnection(client, 20);
     } catch {
       if (this.state.phase === "lobby") return this.drop(id);
@@ -221,6 +228,11 @@ export class RoyaleRoom extends Room<LobbyState> {
     m.step(step, this.inputs);
     if ((this.since += step) < 1 / 15 && !m.over) return;
     this.since = 0;
+    for (const e of m.events) if (e.type === "shot" && e.hit === "body" && !m.actors[e.by].bot) {
+      const s = this.aimStats.get(e.by) || { hits: 0, heads: 0 };
+      s.hits++; if (e.head) s.heads++;
+      this.aimStats.set(e.by, s);
+    }
     const now = new Set<number>(m.loot.map((l: any) => l.id));
     const added = m.loot.filter((l: any) => !this.lootIds.has(l.id)), removed = [...this.lootIds].filter((id) => !now.has(id));
     this.lootIds = now;
@@ -238,6 +250,10 @@ export class RoyaleRoom extends Room<LobbyState> {
     if (this.state.phase === "finished") return;
     this.state.phase = "finished";
     this.broadcast("over", { team });
+    for (const [session, actor] of this.actorOf) {
+      const s = this.aimStats.get(actor);
+      if (s && suspiciousAim(s.hits, s.heads)) void flag(this.users.get(session)!, `head shots ${s.heads} of ${s.hits} hits`);
+    }
     if (this.charged) this.saving = this.pay(team === 0 || team === 1 ? team : -1);
   }
 

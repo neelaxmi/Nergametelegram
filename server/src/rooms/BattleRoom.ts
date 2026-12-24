@@ -5,6 +5,7 @@ import { recordMatch } from "../economy.js";
 import { authenticate, Identity } from "../auth.js";
 import { assertAllowed } from "../access.js";
 import { WEAPONS, weaponOf } from "../combat.js";
+import { Watch } from "../anticheat.js";
 
 class Fighter extends Schema {
   @type("string") userId = "";
@@ -38,19 +39,30 @@ export class BattleRoom extends Room<ArenaState> {
   protected matchId = randomUUID();
   private isPrivate = false;
   private saving?: Promise<void>;
+  private watch = new Watch();
+
+  private cheat(c: Client, reason: string) {
+    this.watch.strike(c, this.state.players.get(c.sessionId)?.userId || "demo-unknown", reason);
+  }
 
   onCreate(options: any) {
     this.isPrivate = this.roomName === "private_duel";
     this.setState(new ArenaState());
     if (this.isPrivate || options?.private) this.setPrivate(true);
-    this.onMessage("move", (c, d) => this.dir.set(c.sessionId, d === 1 || d === -1 ? d : 0));
+    this.onMessage("move", (c, d) => {
+      if (d !== 1 && d !== -1 && d !== 0) this.cheat(c, "impossible movement");
+      this.dir.set(c.sessionId, d === 1 || d === -1 ? d : 0);
+    });
     this.onMessage("block", (c, on) => { const f = this.state.players.get(c.sessionId); if (!f) return;
       const now = Date.now();
       // Only a fresh guard can parry, so tapping block repeatedly does not work.
       if (on === true && !f.blocking && now - (this.guardAt.get(c.sessionId) || 0) > 700) this.guardAt.set(c.sessionId, now);
       f.blocking = on === true;
     });
-    this.onMessage("action", (c, kind) => this.act(c.sessionId, String(kind)));
+    this.onMessage("action", (c, kind) => {
+      if (!["light", "heavy", "special", "dodge"].includes(kind)) return this.cheat(c, "unknown attack");
+      this.act(c.sessionId, kind);
+    });
     this.setSimulationInterval((dt) => this.tick(dt), 50);
   }
 
@@ -88,7 +100,7 @@ export class BattleRoom extends Room<ArenaState> {
     if (this.state.phase === "waiting") { this.state.players.delete(id); return; }
     if (this.state.phase !== "fighting") return;
     try {
-      if (consented) throw new Error("left");
+      if (consented || this.watch.kicked.has(id)) throw new Error("left");
       await this.allowReconnection(client, 15);
       f.connected = true;
     } catch {

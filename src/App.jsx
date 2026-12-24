@@ -24,7 +24,7 @@ async function api(action, data = {}) {
 export default function App() {
   const canvasRef = useRef(null);
   const arenaRef = useRef(null);
-  const [tab, setTab] = useState("battle");
+  const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get("tab") === "me" ? "me" : "battle"));
   const [invite] = useState(() => new URLSearchParams(location.search).get("team") || "");
   const [royale, setRoyale] = useState(!!invite);
   const [account, setAccount] = useState(null);
@@ -72,7 +72,10 @@ export default function App() {
     {tab === "me" && <Me api={api} account={account} onBought={refresh} />}
     {tab === "admin" && <Admin api={api} />}
 
-    <footer>Coins are free and cannot be bought · Gems are for boosts only · nothing can be cashed out</footer>
+    <footer>Coins are free and cannot be bought · Gems are for boosts only · nothing can be cashed out
+      <p className="credits">Developer: <b>Saksham</b> · Owner: <b>Neelaxmi Edtech</b><br />
+        <a href="https://neelaxmi.vercel.app" target="_blank" rel="noreferrer" onClick={(e) => { if (tg?.initData && tg.openLink) { e.preventDefault(); tg.openLink("https://neelaxmi.vercel.app"); } }}>neelaxmi.vercel.app</a></p>
+    </footer>
     <nav className="tabbar">
       {tabs.map(([id, label, Icon]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon size={19} /><span>{label}</span></button>)}
     </nav>

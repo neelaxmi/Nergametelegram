@@ -32,3 +32,5 @@ input,select,textarea{font:500 13px Inter,system-ui;color:#f6f1ff;background:#0d
 .app-shell[hidden]{display:none}
 .royale-card{display:flex;flex-direction:column;gap:4px;width:100%;margin:12px 0;text-align:left;padding:15px;background:linear-gradient(120deg,#0f4c75,#5b21b6 70%,#b45309);border-color:#ffd23f}
 .royale-card b{font:900 26px 'Barlow Condensed',sans-serif;letter-spacing:1px}.royale-card span{font-size:11px;color:#e8dcff}
+
+.credits{margin:10px 0 0;font-size:11px;letter-spacing:.3px;line-height:1.9;color:#a998ba}.credits a{color:#c58aff}
