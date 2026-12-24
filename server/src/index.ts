@@ -6,6 +6,8 @@ import { RankedQueue } from "./rooms/RankedQueue.js";
 import { ChallengeLobby } from "./rooms/ChallengeLobby.js";
 import { ChallengeRoom } from "./rooms/ChallengeRoom.js";
 import { expireChallenges } from "./challenges.js";
+import { TeamRoom } from "./rooms/TeamRoom.js";
+import { expireTeamMatches } from "./teams.js";
 import { getFirestore, getRealtimeDatabase } from "./firebase.js";
 
 const port = Number(process.env.PORT || 2567);
@@ -24,11 +26,13 @@ gameServer.define("casual_duel", BattleRoom);
 gameServer.define("private_duel", BattleRoom);
 gameServer.define("challenge_lobby", ChallengeLobby);
 gameServer.define("challenge_duel", ChallengeRoom).filterBy(["challengeId"]);
+gameServer.define("team_battle", TeamRoom);
 await gameServer.listen(port);
 console.log(`Crypto Battle Arena Colyseus server listening on port ${port}`);
 
 // Refunds expired challenges even when nobody has the lobby open.
 setInterval(() => {
-  try { expireChallenges().catch((error) => console.error("Challenge expiry failed:", error)); }
+  try { expireChallenges().catch((error) => console.error("Challenge expiry failed:", error));
+    expireTeamMatches().catch((error) => console.error("Team match expiry failed:", error)); }
   catch { /* Firebase is not configured. */ }
 }, 60_000).unref();

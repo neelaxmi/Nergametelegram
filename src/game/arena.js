@@ -259,7 +259,8 @@ export function createArena(canvas) {
     if (demo && time > nextDemo) {
       const kind = ["light", "light", "heavy", "special", "dodge"][Math.floor(Math.random() * 5)];
       const slot = Math.random() < 0.5 ? 0 : 1;
-      act(slot, kind, kind === "dodge" ? 0 : 1);
+      act(slot, kind);
+      if (kind !== "dodge") fighters[1 - slot].pending = { in: { light: 0.22, heavy: 0.42, special: 0.6 }[kind], big: kind !== "light" };
       nextDemo = time + 1.5;
     }
     for (const f of fighters) {

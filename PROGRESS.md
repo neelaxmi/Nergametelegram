@@ -78,3 +78,9 @@ Frontend: `npm i && npm run dev`, then open two tabs.
 - Enterable furnished houses; buggy, sedan, sports car, jeep, pickup, van, truck and bike.
 - New sky, sun, shadows, ground/road textures, plants, sea, shooting effects; Graphics HIGH/LOW toggle.
 - Checked in headless Chromium only, not on a real tablet.
+
+## Team battle (up to 10 vs 10)
+- Room code or invite link, pick a side and weapon, everyone ready. Same coin entry for all; winners share the pot equally.
+- Coins are free in-game points: not buyable, not depositable, not withdrawable. Keep it that way (India bans online money games).
+- Server: `server/src/teams.ts`, `server/src/rooms/TeamRoom.ts`. Tests: `server/test-teams.ts`, `live-team-test.mjs`.
+- Entry/payout tested with a fake database only, not real Firebase. Redeploy the game server after updating.

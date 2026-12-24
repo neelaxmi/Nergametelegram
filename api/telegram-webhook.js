@@ -17,6 +17,8 @@ async function answer(user, command, arg) {
   if (player?.banned) return ["Your account is banned."];
   if (command === "/start") {
     const room = /^room_([\w-]{4,32})$/.exec(arg)?.[1];
+    const team = /^team_([\w-]{4,32})$/.exec(arg)?.[1];
+    if (team) return ["🛡 Your team is waiting! Tap to join the team battle.", play("Join team battle", `?team=${team}`)];
     return room ? ["⚔️ You have been challenged! Tap to enter the battle.", play("Accept battle", `?room=${room}`)]
       : [`⚔️ Welcome to Crypto Battle Arena, ${user.first_name}!\nFight, climb the ranks and win virtual coins.\n\n${HELP}`, play("▶️ Play")];
   }
