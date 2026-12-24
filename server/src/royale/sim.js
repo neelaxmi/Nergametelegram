@@ -18,6 +18,17 @@ export const CARS = {
   truck: { name: "Truck", speed: 18, accel: 8, turn: 1.3, hp: 500 },
   bike: { name: "Bike", speed: 34, accel: 18, turn: 2.6, hp: 140, open: true },
 };
+/** Paid with Gems, used up in one match. Never allowed in coin-entry matches. */
+export const BOOSTS = {
+  armor: { name: "Start with armor", gems: 30 },
+  medkits: { name: "3 medkits", gems: 30 },
+  rifle: { name: "Rifle + 90 rounds", gems: 60 },
+};
+export function applyBoost(actor, id) {
+  if (id === "armor") actor.armor = 100;
+  if (id === "medkits") actor.medkits = 3;
+  if (id === "rifle") { actor.weapons[0] = { type: "rifle", rounds: WEAPONS.rifle.mag }; actor.slot = 0; actor.ammo.medium += 60; }
+}
 const ZONES = [ // [radius, wait s, shrink s, damage per s]
   [170, 60, 40, 1], [100, 40, 35, 2], [55, 35, 30, 4], [28, 30, 25, 6], [10, 20, 20, 10], [0, 10, 25, 16]];
 const BOT_NAMES = "Viper Blaze Ghost Raptor Nova Cobra Hawk Zed Storm Onyx Fang Rogue Titan Echo Wolf Ash Frost Jinx Kilo Lynx Mamba Neon Orion Pyro Quake Riko Saber Talon Volt".split(" ");

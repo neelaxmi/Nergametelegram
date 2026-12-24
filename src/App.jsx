@@ -51,11 +51,11 @@ export default function App() {
   const tabs = [["battle", "Battle", Swords], ["events", "Events", Gift], ["ranks", "Ranks", Trophy], ["me", "Me", UserRound], ...(account?.isAdmin ? [["admin", "Admin", Crown]] : [])];
 
   return <>
-    {royale && <Suspense fallback={<p className="notice">Loading…</p>}><Royale name={player?.nickname} botUsername={account?.botUsername} invite={invite} onExit={() => { setRoyale(false); refresh(); }} /></Suspense>}
+    {royale && <Suspense fallback={<p className="notice">Loading…</p>}><Royale name={player?.nickname} api={api} gems={player?.gems ?? 0} onSpent={refresh} botUsername={account?.botUsername} invite={invite} onExit={() => { setRoyale(false); refresh(); }} /></Suspense>}
     <main className="app-shell" hidden={royale}>
     <header className="topbar">
       <div className="brand"><div className="brand-mark">⚔</div><div><strong>CRYPTO <span>BATTLE</span></strong><small>ARENA</small></div></div>
-      <div className="top-actions">{player && <span className={`tier tier-${player.tier}`}>{player.tier}</span>}<div className="coin-pill"><Coins size={16} /> {player?.coins ?? 0}</div></div>
+      <div className="top-actions">{player && <span className={`tier tier-${player.tier}`}>{player.tier}</span>}<div className="coin-pill">💎 {player?.gems ?? 0}</div><div className="coin-pill"><Coins size={16} /> {player?.coins ?? 0}</div></div>
     </header>
     {message && <p className="notice">{message}</p>}
 
@@ -69,10 +69,10 @@ export default function App() {
     </div>
     {tab === "events" && <Events api={api} />}
     {tab === "ranks" && <Ranks api={api} />}
-    {tab === "me" && <Me api={api} account={account} />}
+    {tab === "me" && <Me api={api} account={account} onBought={refresh} />}
     {tab === "admin" && <Admin api={api} />}
 
-    <footer>Virtual coins only · they cannot be bought or cashed out</footer>
+    <footer>Coins are free and cannot be bought · Gems are for boosts only · nothing can be cashed out</footer>
     <nav className="tabbar">
       {tabs.map(([id, label, Icon]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon size={19} /><span>{label}</span></button>)}
     </nav>

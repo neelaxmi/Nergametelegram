@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Client } from "colyseus.js";
+import { BOOSTS } from "../../server/src/royale/sim.js";
 
 export const url = import.meta.env.VITE_COLYSEUS_SERVER_URL || "ws://localhost:2567";
 const demoId = Math.random().toString(36).slice(2, 10);
@@ -8,7 +9,7 @@ export const TEAM_SIZES = [[1, "Solo"], [2, "Duo"], [4, "Squad"], [5, "5 players
 const TEAM_COLORS = ["#4ade80", "#38bdf8", "#f472b6", "#fb923c", "#a78bfa"];
 
 /** Create or join a team room. Calls `onStart(room, init)` when the server starts the match. */
-export default function Lobby({ botUsername, invite, onStart, onBack }) {
+export default function Lobby({ gems = 0, onSpent, botUsername, invite, onStart, onBack }) {
   const room = useRef(null), list = useRef(null), started = useRef(false), alive = useRef(true);
   const [size, setSize] = useState(4);
   const [versus, setVersus] = useState(false);
@@ -33,11 +34,11 @@ export default function Lobby({ botUsername, invite, onStart, onBack }) {
       const update = (s) => {
         if (!s?.players || started.current) return;
         setView({ code: r.roomId, me: r.sessionId, host: s.host === r.sessionId, phase: s.phase, size: s.teamSize, teams: s.teamCount, fee: s.fee, open: s.open,
-          players: [...s.players.entries()].map(([pid, p]) => ({ id: pid, name: p.nickname, team: p.team, ready: p.ready })) });
+          players: [...s.players.entries()].map(([pid, p]) => ({ id: pid, name: p.nickname, team: p.team, ready: p.ready, boost: p.boost })) });
       };
       r.onStateChange(update);
       r.onMessage("note", setNote);
-      r.onMessage("init", (init) => { if (!started.current) { started.current = true; onStart(r, init); } });
+      r.onMessage("init", (init) => { if (!started.current) { started.current = true; onStart(r, init); setTimeout(() => onSpent?.(), 1500); } });
       r.onLeave(() => { if (!started.current && room.current === r) { room.current = null; setView(null); setNote("Left the room"); } });
     } catch (e) { setNote(e.message || "Could not connect to the game server"); }
     setBusy(false);
@@ -95,6 +96,8 @@ export default function Lobby({ botUsername, invite, onStart, onBack }) {
           {me && me.team !== t && <button onClick={() => send("team", t)}>Move here</button>}
         </div>)}
       </div>
+      {view.fee === 0 && <><p className="small">Boost for this match · you have 💎 {gems}</p>
+        <div className="choice">{Object.entries(BOOSTS).map(([id, b]) => <button key={id} className={me?.boost === id ? "on" : ""} disabled={gems < b.gems} onClick={() => send("boost", me?.boost === id ? "" : id)}>{b.name} · 💎{b.gems}</button>)}</div></>}
       {view.fee > 0
         ? <><button className="go" disabled={view.phase !== "lobby"} onClick={() => send("ready", !me?.ready)}>{me?.ready ? "Not ready" : `Ready · pay ${view.fee} at start`}</button>
           <p className="small">Starts when both teams are full and everyone is ready. No bots in coin matches.</p></>

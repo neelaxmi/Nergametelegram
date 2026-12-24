@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import useData from "./useData";
 import { tierOf, TIERS } from "../lib/ranks.js";
+import GemShop from "./GemShop";
 
 export function share(url, text) {
   const link = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
@@ -58,7 +59,7 @@ function Referrals({ api, account }) {
   </div>;
 }
 
-export function Me({ api, account }) {
+export function Me({ api, account, onBought }) {
   const [view, setView] = useState("history");
   if (!account) return <div className="panel"><p>Open the game from your Telegram bot to see your profile.</p></div>;
   const p = account.player, games = p.wins + p.losses;
@@ -68,6 +69,7 @@ export function Me({ api, account }) {
       <div className="profile-main"><div className="profile-avatar">{p.nickname.slice(0, 1).toUpperCase()}</div><div><b>{p.nickname}</b><small><span className={`tier tier-${p.tier}`}>{p.tier}</span> {p.rating} rating{p.next ? ` · ${p.next.need} to ${p.next.name}` : ""}</small></div></div>
       <div className="stat-grid"><div><small>COINS</small><b>{p.coins}</b></div><div><small>XP</small><b>{p.xp}</b></div><div><small>WINS / LOSSES</small><b>{p.wins}/{p.losses}</b></div><div><small>WIN RATE</small><b>{games ? Math.round((p.wins / games) * 100) : 0}%</b></div></div>
     </div>
+    <GemShop api={api} account={account} onBought={onBought} />
     <div className="chips">{[["history", "Battles"], ["wallet", "Wallet"], ["rewards", "Rewards"], ["referrals", "Referrals"]].map(([id, label]) => <button key={id} className={view === id ? "on" : ""} onClick={() => setView(id)}>{label}</button>)}</div>
     {view === "referrals" ? <Referrals api={api} account={account} /> : <Feed key={view} api={api} action={view} title={{ history: "BATTLE HISTORY", wallet: "WALLET TRANSACTIONS", rewards: "MY REWARDS" }[view]} />}
   </>;

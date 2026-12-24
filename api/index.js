@@ -4,6 +4,7 @@ import { ACTIONS, runQuery } from "../lib/queries.js";
 import { PLATFORM_ACTIONS, UserError, ensurePlayer, getSettings, runPlatform } from "../lib/platform.js";
 import { tierOf, nextTier } from "../lib/ranks.js";
 import { sendMessage } from "../lib/telegram.js";
+import { buyBoost, createGemInvoice } from "../lib/gems.js";
 
 const hits = new Map();
 // Best effort only: each serverless instance keeps its own count.
@@ -37,7 +38,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST required" });
   const action = String(req.query.action || req.body?.action || "bootstrap");
-  if (!["bootstrap", "saveMatch", ...ACTIONS, ...PLATFORM_ACTIONS].includes(action)) return res.status(400).json({ error: "Unknown action" });
+  if (!["bootstrap", "saveMatch", "gemInvoice", "gemBoost", ...ACTIONS, ...PLATFORM_ACTIONS].includes(action)) return res.status(400).json({ error: "Unknown action" });
 
   const user = verifyTelegramInitData(req.headers["x-telegram-init-data"] || "", process.env.TELEGRAM_BOT_TOKEN);
   const demoAllowed = process.env.ALLOW_DEMO_MODE === "true";
@@ -59,10 +60,14 @@ export default async function handler(req, res) {
     if (action === "bootstrap") {
       const data = await ensurePlayer(db, identity);
       const rating = Number(data.rating ?? 1000);
-      return res.status(200).json({ ok: true, isAdmin, botUsername: process.env.BOT_USERNAME || "", player: { id: identity.id, nickname: data.displayName, coins: Number(data.coins || 0), xp: Number(data.xp || 0), wins: Number(data.wins || 0), losses: Number(data.losses || 0), rating, tier: tierOf(rating), next: nextTier(rating) } });
+      return res.status(200).json({ ok: true, isAdmin, botUsername: process.env.BOT_USERNAME || "", player: { id: identity.id, nickname: data.displayName, coins: Number(data.coins || 0), gems: Number(data.gems || 0), xp: Number(data.xp || 0), wins: Number(data.wins || 0), losses: Number(data.losses || 0), rating, tier: tierOf(rating), next: nextTier(rating) } });
     }
     const body = req.body?.data || {};
-    const result = ACTIONS.includes(action)
+    // Buying and spending Gems needs a real Telegram account.
+    if ((action === "gemInvoice" || action === "gemBoost") && !user) return res.status(401).json({ error: "Open through Telegram to use Gems" });
+    const result = action === "gemInvoice" ? await createGemInvoice(identity.id, body.stars)
+      : action === "gemBoost" ? await buyBoost(db, identity.id, body.boost, body.requestId)
+      : ACTIONS.includes(action)
       ? await runQuery(db, identity.id, action, body)
       : await runPlatform(db, identity.id, action, body, { isAdmin, send: sendMessage });
     return res.status(200).json({ ok: true, ...result });

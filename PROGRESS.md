@@ -85,3 +85,9 @@ Frontend: `npm i && npm run dev`, then open two tabs.
 - Coin matches: two equal human teams, no bots, winners share the pot. Coins are free points: never buyable or withdrawable (India bans online money games).
 - Tests: `test-royale.mjs`, `server/test-teams.ts`, `live-royale-test.mjs`.
 - Not yet: knock down and revive, voice chat. Entry/payout tested with a fake database only. Redeploy the game server after updating.
+
+## Gems (Telegram Stars)
+- 1 Star = 3 Gems, minimum 10. Shop in the Me tab. Spent on one-match boosts (bot matches and free team rooms only).
+- Gems are never staked, won, converted to coins, transferred or withdrawn. Keep it that way (India bans online money games).
+- Bot commands: /terms, /paysupport <message> (goes to ADMIN_USER_IDS), admin /refund <player id> <payment id>.
+- Code: `lib/gems.js`, `server/src/gems.ts`, test `test-gems.mjs`. Not tested with a real Stars payment.

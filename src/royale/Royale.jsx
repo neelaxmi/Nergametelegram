@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { createMatch, WEAPONS, CARS, ISLAND, SIZE } from "../../server/src/royale/sim.js";
+import { createMatch, applyBoost, BOOSTS, WEAPONS, CARS, ISLAND, SIZE } from "../../server/src/royale/sim.js";
 import { createNetMatch } from "./net.js";
 import Lobby, { url } from "./Lobby.jsx";
 import { Client } from "colyseus.js";
@@ -44,13 +44,17 @@ function drawMap(canvas, island, match, big) {
   g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 
-export default function Royale({ name, botUsername, invite, onExit }) {
+export default function Royale({ name, api, gems = 0, onSpent, botUsername, invite, onExit }) {
   const [round, setRound] = useState(0);
   const [started, setStarted] = useState(false);
   const [lobby, setLobby] = useState(!!invite);
   const [online, setOnline] = useState(null); // { room, init } of a server match
   const [squad, setSquad] = useState(1);
   const [lost, setLost] = useState(false);
+  const [boost, setBoost] = useState("");
+  const [buying, setBuying] = useState(false);
+  const [problem, setProblem] = useState("");
+  const paid = useRef(""); // a bought boost, used by the next match only
   const [hud, setHud] = useState(null);
   const [bigMap, setBigMap] = useState(false);
   const [skin, setSkin] = useState(() => saved("royale-skin", 0));
@@ -69,6 +73,7 @@ export default function Royale({ name, botUsername, invite, onExit }) {
     if (!started) return;
     const match = online ? createNetMatch(online.room, online.init) : createMatch({ seed: (Math.random() * 1e9) | 0, playerName: name || "You", teamSize: squad });
     const mine = online ? online.init.you : 0;
+    if (!online && paid.current) { applyBoost(match.actors[0], paid.current); paid.current = ""; }
     const scene = createView(canvasRef.current, match, { skin, high }), audio = createAudio(), island = drawIsland(match.world);
     const input = { mx: 0, my: 0, fire: false, zoom: false, keys: new Set() };
     const g = (game.current = { match, scene, input, feed: [], banner: "", bannerUntil: 0, hitUntil: 0, hurtUntil: 0, big: false });
@@ -201,7 +206,18 @@ export default function Royale({ name, botUsername, invite, onExit }) {
     if (online) { setOnline(null); setStarted(false); setLobby(true); } else setRound((r) => r + 1);
   };
 
-  if (!started && lobby) return <Lobby botUsername={botUsername} invite={online === null ? invite : ""} onBack={() => setLobby(false)}
+  async function playBots() {
+    setProblem("");
+    if (boost) {
+      setBuying(true);
+      try { await api("gemBoost", { boost, requestId: crypto.randomUUID() }); paid.current = boost; setBoost(""); onSpent?.(); }
+      catch (e) { setProblem(e.message); setBuying(false); return; }
+      setBuying(false);
+    }
+    setOnline(null); setStarted(true);
+  }
+
+  if (!started && lobby) return <Lobby gems={gems} onSpent={onSpent} botUsername={botUsername} invite={online === null ? invite : ""} onBack={() => setLobby(false)}
     onStart={(room, init) => { setOnline({ room, init }); setLobby(false); setStarted(true); }} />;
 
   if (!started) return <div className="royale menu">
@@ -217,7 +233,10 @@ export default function Royale({ name, botUsername, invite, onExit }) {
     <button onClick={() => { setHigh(!high); save("royale-high", !high); }}>Graphics: {high ? "HIGH" : "LOW (smoother)"}</button>
     <p className="small">Your character has a name tag and a glowing ring. Bot matches are practice: they do not give coins or rank.</p>
     <div className="choice">{[[1, "Solo"], [2, "Duo"], [4, "Squad"]].map(([n, label]) => <button key={n} className={squad === n ? "on" : ""} onClick={() => setSquad(n)}>{label}</button>)}</div>
-    <button className="go" onClick={() => { setOnline(null); setStarted(true); }}>PLAY WITH BOTS</button>
+    <p className="small">Boost for one match · you have 💎 {gems}</p>
+    <div className="choice">{Object.entries(BOOSTS).map(([id, b]) => <button key={id} className={boost === id ? "on" : ""} disabled={gems < b.gems} onClick={() => setBoost(boost === id ? "" : id)}>{b.name} · 💎{b.gems}</button>)}</div>
+    <button className="go" disabled={buying} onClick={playBots}>PLAY WITH BOTS</button>
+    {problem && <p>{problem}</p>}
     <button className="team-online" onClick={() => setLobby(true)}>👥 Team battle · play with friends</button>
     <button onClick={onExit}>Back</button>
   </div>;

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { authenticate, Identity } from "../auth.js";
 import { assertAllowed } from "../access.js";
 import { MIN_FEE, MAX_FEE, balanceOf, startTeamMatch, settleTeamMatch } from "../teams.js";
-import { createMatch, WEAPONS } from "../royale/sim.js";
+import { spendGems } from "../gems.js";
+import { createMatch, applyBoost, BOOSTS, WEAPONS } from "../royale/sim.js";
 
 const TEAM_SIZES = [1, 2, 4, 5, 10];
 const MAX_SECONDS = 600;
@@ -16,6 +17,7 @@ class Seat extends Schema {
   @type("string") nickname = "";
   @type("number") team = 0;
   @type("boolean") ready = false;
+  @type("string") boost = "";
 }
 class LobbyState extends Schema {
   @type("string") phase = "lobby";
@@ -59,6 +61,7 @@ export class RoyaleRoom extends Room<LobbyState> {
     };
     this.onMessage("team", lobby((s, _id, t) => { if (Number.isInteger(t) && t >= 0 && t < this.state.teamCount && this.count(t) < this.state.teamSize) { s.team = t; s.ready = false; } }));
     this.onMessage("ready", lobby((s, _id, on) => { s.ready = on === true; }));
+    this.onMessage("boost", lobby((s, _id, b) => { if (this.state.fee === 0) s.boost = Object.hasOwn(BOOSTS, b) ? b : ""; }));
     this.onMessage("start", lobby((_s, id) => { if (id === this.state.host && this.state.fee === 0) this.begin(); }));
 
     this.onMessage("input", (c, m) => {
@@ -176,6 +179,12 @@ export class RoyaleRoom extends Room<LobbyState> {
       for (let i = this.count(t); i < this.state.teamSize; i++) roster.push({ name: "", bot: true, team: t });
     this.seed = (Math.random() * 1e9) | 0;
     this.match = createMatch({ seed: this.seed, roster: roster as any });
+    for (const [id, actor] of this.actorOf) {
+      const boost = this.state.players.get(id)?.boost, user = this.users.get(id)!;
+      if (!boost || this.state.fee > 0 || user.startsWith("demo-")) continue;
+      try { if (await spendGems(user, boost, this.matchId)) applyBoost(this.match.actors[actor], boost); }
+      catch (error) { console.error(`Boost for match ${this.matchId} failed:`, error); }
+    }
     this.match.loot.forEach((l: any) => this.lootIds.add(l.id));
     this.state.phase = "fighting";
     this.clients.forEach((c) => this.sendInit(c));
