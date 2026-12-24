@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { createMatch } from "./src/royale/sim.js";
+import { createMatch } from "./server/src/royale/sim.js";
 
 for (const seed of [1, 2, 3, 4]) {
   const m = createMatch({ seed }), me = m.actors[0];

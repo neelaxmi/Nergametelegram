@@ -25,7 +25,8 @@ export default function App() {
   const canvasRef = useRef(null);
   const arenaRef = useRef(null);
   const [tab, setTab] = useState("battle");
-  const [royale, setRoyale] = useState(false);
+  const [invite] = useState(() => new URLSearchParams(location.search).get("team") || "");
+  const [royale, setRoyale] = useState(!!invite);
   const [account, setAccount] = useState(null);
   const [message, setMessage] = useState("Connecting to arena…");
 
@@ -50,7 +51,7 @@ export default function App() {
   const tabs = [["battle", "Battle", Swords], ["events", "Events", Gift], ["ranks", "Ranks", Trophy], ["me", "Me", UserRound], ...(account?.isAdmin ? [["admin", "Admin", Crown]] : [])];
 
   return <>
-    {royale && <Suspense fallback={<p className="notice">Loading…</p>}><Royale name={player?.nickname} onExit={() => setRoyale(false)} /></Suspense>}
+    {royale && <Suspense fallback={<p className="notice">Loading…</p>}><Royale name={player?.nickname} botUsername={account?.botUsername} invite={invite} onExit={() => { setRoyale(false); refresh(); }} /></Suspense>}
     <main className="app-shell" hidden={royale}>
     <header className="topbar">
       <div className="brand"><div className="brand-mark">⚔</div><div><strong>CRYPTO <span>BATTLE</span></strong><small>ARENA</small></div></div>
@@ -60,7 +61,7 @@ export default function App() {
 
     {/* Stays mounted so that a running fight is not dropped when the tab changes. */}
     <div hidden={tab !== "battle"}>
-      <button className="royale-card" onClick={() => setRoyale(true)}><b>🪂 ISLAND ROYALE</b><span>Plane drop · loot · guns · vehicles · last one standing</span></button>
+      <button className="royale-card" onClick={() => setRoyale(true)}><b>🪂 ISLAND ROYALE</b><span>Squads · bots · open team challenges · guns · vehicles</span></button>
       <section className="battle-card">
         <div className="canvas-wrap"><canvas ref={canvasRef} /></div>
       </section>

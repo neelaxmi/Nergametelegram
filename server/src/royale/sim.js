@@ -149,7 +149,11 @@ function raySphere(o, d, c, r) {
   return t >= 0 ? t : Infinity;
 }
 
-export function createMatch({ seed = 1, players = 30, playerName = "You" } = {}) {
+/**
+ * `roster` ([{ name, bot, team }]) describes every fighter; without it, actor 0 is the player
+ * and everyone else is a bot, grouped into teams of `teamSize`.
+ */
+export function createMatch({ seed = 1, players = 30, playerName = "You", teamSize = 1, roster = null } = {}) {
   const world = createWorld(seed), R = rng(seed + 7), between = (a, b) => a + R() * (b - a);
   const pick = (list) => list[(R() * list.length) | 0];
   const actors = [], loot = [], vehicles = [], events = [];
@@ -158,13 +162,17 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
   const angle = R() * Math.PI * 2;
   const plane = { x: -Math.cos(angle) * 330, z: -Math.sin(angle) * 330, dx: Math.cos(angle), dz: Math.sin(angle), y: 130, speed: 34, t: 0 };
 
-  for (let i = 0; i < players; i++) actors.push({
-    id: i, name: i ? BOT_NAMES[(i - 1) % BOT_NAMES.length] : playerName, bot: i > 0, state: "plane",
+  const list = roster || Array.from({ length: players }, (_, i) => ({ name: i ? BOT_NAMES[(i - 1) % BOT_NAMES.length] : playerName, bot: i > 0, team: Math.floor(i / teamSize) }));
+  for (let i = 0; i < list.length; i++) actors.push({
+    id: i, name: list[i].name || BOT_NAMES[i % BOT_NAMES.length], bot: !!list[i].bot, team: list[i].team, state: "plane",
     x: plane.x, y: plane.y, z: plane.z, yaw: Math.atan2(plane.dx, plane.dz), pitch: 0, speed: 0, vy: 0, crouch: false,
     hp: 100, armor: 0, weapons: [null, null], slot: -1, ammo: { light: 0, medium: 0, shell: 0, heavy: 0 }, medkits: 0,
     cool: 0, reloading: 0, healing: 0, kills: 0, car: null,
     jumpAt: between(2.5, 16), think: R() * 0.4, target: null, seen: 0, goal: null, stuck: 0, detour: 0, skill: between(0.7, 1.4),
   });
+
+  // Bot team mates stay with the first real player of their team.
+  for (const a of actors) a.leader = a.bot ? actors.find((t) => !t.bot && t.team === a.team)?.id ?? null : null;
 
   const drop = (kind, x, z, extra = {}) => loot.push({ id: nextId++, kind, x, z, y: world.height(x, z), ...extra });
   const gun = (x, z) => {
@@ -194,13 +202,16 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
   const alive = () => actors.filter((a) => a.state !== "dead");
   const eye = (a) => ({ x: a.x, y: a.y + (a.crouch ? 1.05 : 1.55), z: a.z });
   const weapon = (a) => (a.slot >= 0 ? a.weapons[a.slot] : null);
+  const teamsAlive = () => new Set(alive().map((a) => a.team));
 
   function kill(victim, by, how) {
     if (victim.state === "dead") return;
-    const placement = alive().length;
     if (victim.car) { victim.car.driver = null; victim.car = null; }
-    victim.state = "dead"; victim.hp = 0; victim.placement = placement; victim.y = world.height(victim.x, victim.z);
+    victim.state = "dead"; victim.hp = 0; victim.y = world.height(victim.x, victim.z);
     if (by && by !== victim) by.kills++;
+    // A team is placed when its last fighter falls.
+    const left = teamsAlive();
+    if (!left.has(victim.team)) for (const t of actors) if (t.team === victim.team) t.placement = left.size + 1;
     for (const w of victim.weapons) if (w) drop("weapon", victim.x + between(-1, 1), victim.z + between(-1, 1), { type: w.type, rounds: w.rounds });
     for (const [type, amount] of Object.entries(victim.ammo)) if (amount) drop("ammo", victim.x + between(-1, 1), victim.z + between(-1, 1), { type, amount });
     if (victim.medkits) drop("medkit", victim.x + 0.8, victim.z);
@@ -208,6 +219,7 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
   }
   function damage(a, amount, by, how, armored = true) {
     if (a.state === "dead" || over) return;
+    if (by && by !== a && by.team === a.team) return; // no friendly fire
     if (armored && a.armor > 0) { const soaked = Math.min(a.armor, amount * 0.5); a.armor -= soaked; amount -= soaked; }
     a.hp -= amount; a.healing = 0;
     if (by && by !== a) { a.hurtBy = by.id; a.hurtAt = time; events.push({ type: "hit", id: a.id, by: by.id, amount }); }
@@ -346,11 +358,14 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
 
   function botInput(a, dt) {
     const input = { mx: 0, my: 0, yaw: a.yaw, fire: false, aim: null };
+    const leader = a.leader !== null && actors[a.leader].state !== "dead" ? actors[a.leader] : null;
     if (a.state === "plane") {
+      if (leader) { if (leader.state !== "plane") { act(a, "jump"); a.goal = null; } return input; }
       if (plane.t >= a.jumpAt && Math.hypot(a.x, a.z) < ISLAND - 20) { act(a, "jump"); a.goal = pick(world.spots); }
       return input;
     }
     if (a.state === "fall" || a.state === "chute") {
+      if (leader) a.goal = { x: leader.x + (a.id % 5) - 2, z: leader.z + (a.id % 3) - 1 };
       a.goal ||= pick(world.spots);
       const d = Math.hypot(a.goal.x - a.x, a.goal.z - a.z);
       return { ...input, yaw: Math.atan2(a.goal.x - a.x, a.goal.z - a.z), my: d > 3 ? 1 : 0 };
@@ -360,7 +375,7 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
       a.think = 0.25 + R() * 0.2;
       let target = null, best = weapon(a) ? 80 : 7;
       for (const t of actors) {
-        if (t === a || (t.state !== "ground" && t.state !== "car")) continue;
+        if (t === a || t.team === a.team || (t.state !== "ground" && t.state !== "car")) continue;
         const d = Math.hypot(t.x - a.x, t.z - a.z);
         const facing = Math.abs(wrap(Math.atan2(t.x - a.x, t.z - a.z) - a.yaw)) < 1.6 || d < 15 || (a.hurtBy === t.id && time - a.hurtAt < 4);
         if (d < best && facing && sees(a, t)) { best = d; target = t; }
@@ -383,6 +398,7 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
         if (item && range < 2) pickup(a, item);
         if (next && (zone.shrinking || zone.left < 25 || usable >= 0)) a.goal = { x: zone.nx + between(-0.4, 0.4) * zone.nr, z: zone.nz + between(-0.4, 0.4) * zone.nr };
         else if (item) a.goal = item;
+        else if (leader && Math.hypot(leader.x - a.x, leader.z - a.z) > 9) a.goal = { x: leader.x + between(-5, 5), z: leader.z + between(-5, 5) };
         else if (!a.goal || Math.hypot(a.goal.x - a.x, a.goal.z - a.z) < 3) {
           const r = Math.max(4, zone.nr * 0.7);
           a.goal = { x: zone.nx + between(-r, r), z: zone.nz + between(-r, r) };
@@ -433,7 +449,8 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
       if (a.healing > 0 && (a.healing -= dt) <= 0) { a.hp = Math.min(100, a.hp + 60); a.medkits--; }
       // Anyone still aboard at the far side is pushed out.
       if (a.state === "plane" && plane.t > 4 && Math.hypot(a.x, a.z) > ISLAND - 25 && a.x * plane.dx + a.z * plane.dz > 0) { a.state = "fall"; }
-      const input = a.bot ? botInput(a, dt) : human || { mx: 0, my: 0, yaw: a.yaw };
+      // `human` is one input (actor 0) or a Map of actor id -> input.
+      const input = a.bot ? botInput(a, dt) : (human instanceof Map ? human.get(a.id) : a.id === 0 ? human : null) || { mx: 0, my: 0, yaw: a.yaw };
       const bx = a.x, bz = a.z;
       move(a, input, dt);
       if (a.bot && a.state === "ground" && input.my > 0.5 && !a.target) {
@@ -444,9 +461,13 @@ export function createMatch({ seed = 1, players = 30, playerName = "You" } = {})
       if (input.fire && input.aim) shoot(a, input.aim);
       if (a.state !== "plane" && outside(a)) damage(a, zone.dmg * dt, null, "zone", false);
     }
-    const left = alive();
-    if (left.length <= 1) { over = { winner: left[0]?.id ?? null, name: left[0]?.name ?? "Nobody" }; if (left[0]) left[0].placement = 1; }
+    const left = alive(), teams = teamsAlive();
+    if (teams.size <= 1) {
+      const team = left[0]?.team ?? null;
+      over = { winner: left[0]?.id ?? null, name: left[0]?.name ?? "Nobody", team };
+      for (const a of actors) if (a.team === team) a.placement = 1;
+    }
   }
 
-  return { world, plane, actors, loot, vehicles, zone, events, step, act, nearestLoot, nearestCar, weapon, eye, alive, damage, get time() { return time; }, get over() { return over; } };
+  return { world, plane, actors, loot, vehicles, zone, events, step, act, predict: move, nearestLoot, nearestCar, weapon, eye, alive, damage, get time() { return time; }, get over() { return over; } };
 }

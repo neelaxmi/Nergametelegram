@@ -1,13 +1,15 @@
 /** Draws a match from sim.js. It reads the match and never changes the rules. */
 import { Engine, Scene, Vector3, Color3, Color4, FreeCamera, HemisphericLight, DirectionalLight, Mesh, MeshBuilder, StandardMaterial, VertexData, Matrix, Quaternion, DynamicTexture, ShadowGenerator } from "@babylonjs/core";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
-import { SIZE, STEP, N, CARS, WEAPONS } from "./sim.js";
+import { SIZE, STEP, N, CARS, WEAPONS } from "../../server/src/royale/sim.js";
 import { createKit, SKINS } from "./models.js";
 
 const hex = (h) => Color3.FromHexString(h);
 
 export function createView(canvas, match, { skin = 0, high = true } = {}) {
   const { world } = match;
+  const meId = match.me ?? 0, myTeam = match.actors[meId].team;
+  const mate = (a) => a.id !== meId && a.team === myTeam;
   const engine = new Engine(canvas, true, { antialias: true });
   engine.setHardwareScalingLevel(1 / Math.min(high ? 2 : 1, window.devicePixelRatio || 1));
   const scene = new Scene(engine);
@@ -179,13 +181,15 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
   blob.material = glowMat("#000000", 0.28); blob.rotation.x = Math.PI / 2; blob.isVisible = false;
   const people = match.actors.map((a) => {
     const base = SKINS[a.id % SKINS.length];
-    const p = kit.person(a.id ? { ...base, shirt: others[a.id % others.length], accent: "#d8d8d8" } : mine);
+    // Team mates wear green so they are never mistaken for enemies.
+    const p = kit.person(a.id === meId ? mine : mate(a) ? { ...base, shirt: "#2f9e54", accent: "#4ade80" } : { ...base, shirt: others[a.id % others.length], accent: "#d8d8d8" });
     p.root.getChildMeshes().forEach(casts);
     const shadow = blob.createInstance("shadow");
     return { ...p, shadow, gun: null, gunType: "", walk: 0, px: a.x, pz: a.z, punch: 0, shot: 0 };
   });
   /* so that you can always find yourself: a name tag and a ring at your feet */
-  const tag = kit.label(`${match.actors[0].name.slice(0, 10)} (YOU)`, mine.accent);
+  const tag = kit.label(`${match.actors[meId].name.slice(0, 10)} (YOU)`, mine.accent);
+  const mateTags = match.actors.filter(mate).map((a) => ({ a, tag: kit.label(a.name.slice(0, 12), "#4ade80") }));
   const ring = MeshBuilder.CreateTorus("me", { diameter: 0.95, thickness: 0.045, tessellation: 48 }, scene);
   ring.material = glowMat(mine.accent); ring.isPickable = false;
 
@@ -231,7 +235,7 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
       hipY = 0.95 + Math.abs(Math.cos(p.walk * 1.6)) * 0.05 * amount;
       if (a.crouch) { hipY = 0.6; legL -= 1.05; legR -= 0.35; kneeL += 1.5; kneeR += 1.55; lean = 0.3; }
       if (a.vy) { legL = -0.7; legR = 0.2; kneeL = 1.1; kneeR = 0.9; }
-      const aim = a.id === 0 ? -(a.pitch || 0) : 0;
+      const aim = a.id === meId ? -(a.pitch || 0) : 0;
       if (held) {
         // both hands on the weapon
         const kick = p.shot > 0 ? 0.08 : 0;
@@ -289,8 +293,9 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
   const view = { yaw: 0, pitch: 0, zoom: false, shake: 0 };
   /** Third person camera. Returns the point the crosshair rays start from. */
   function placeCamera(dt) {
-    const me = match.actors[0];
-    const spectate = me.state === "dead" ? match.actors.find((a) => a.id === me.hurtBy && a.state !== "dead") : null;
+    const me = match.actors[meId];
+    // After you fall, watch a team mate, or whoever got you.
+    const spectate = me.state === "dead" ? match.actors.find((a) => mate(a) && a.state !== "dead") || match.actors.find((a) => a.id === me.hurtBy && a.state !== "dead") : null;
     const a = spectate || me, spec = WEAPONS[a.weapons[a.slot]?.type];
     const zoomed = view.zoom && spec && a.state === "ground";
     const dir = new Vector3(Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), Math.cos(view.yaw) * Math.cos(view.pitch));
@@ -314,10 +319,10 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
   let ray = { pivot: new Vector3(), dir: new Vector3(0, 0, 1) };
   /** Direction from the player's eye to whatever is under the crosshair. */
   function aim(assist) {
-    const me = match.actors[0], from = match.eye(me), o = ray.pivot, d = ray.dir;
+    const me = match.actors[meId], from = match.eye(me), o = ray.pivot, d = ray.dir;
     let best = world.raycast(o, d, 350), locked = null, closest = assist;
     for (const t of match.actors) {
-      if (t === me || (t.state !== "ground" && t.state !== "chute" && t.state !== "fall")) continue;
+      if (t === me || t.team === me.team || (t.state !== "ground" && t.state !== "chute" && t.state !== "fall")) continue;
       const to = new Vector3(t.x - o.x, t.y + (t.crouch ? 0.8 : 1.15) - o.y, t.z - o.z), len = to.length(), along = Vector3.Dot(to, d);
       if (along <= 0) continue;
       const off = to.subtract(d.scale(along)).length();
@@ -334,7 +339,7 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
   let time = 0;
   function frame(dt) {
     time += dt;
-    const me = match.actors[0];
+    const me = match.actors[meId];
     me.pitch = view.pitch;
     match.actors.forEach((a, i) => animateActor(a, people[i], dt));
     ray = placeCamera(dt);
@@ -345,6 +350,10 @@ export function createView(canvas, match, { skin = 0, high = true } = {}) {
     ring.position.set(me.x, me.y + (world.inside(me.x, me.z) ? 0.16 : 0.1), me.z);
     if (shadows) { const d = sun.direction.normalizeToNew(); sun.position.set(me.x - d.x * 80, me.y - d.y * 80, me.z - d.z * 80); }
     seaTexture.uOffset = time * 0.6; seaTexture.vOffset = time * 0.35;
+    for (const { a, tag: t } of mateTags) {
+      t.setEnabled(a.state !== "plane" && a.state !== "dead");
+      t.position.set(a.x, a.y + (a.state === "car" ? 2.5 : 2.3), a.z); t.scaling.setAll(Math.max(0.35, Math.min(3, Vector3.Distance(camera.position, t.position) / 12)));
+    }
     match.vehicles.forEach((v, i) => {
       const c = cars[i];
       c.root.position.set(v.x, v.y, v.z);

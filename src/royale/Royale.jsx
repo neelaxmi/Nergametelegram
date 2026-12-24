@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { createMatch, WEAPONS, CARS, ISLAND, SIZE } from "./sim.js";
+import { createMatch, WEAPONS, CARS, ISLAND, SIZE } from "../../server/src/royale/sim.js";
+import { createNetMatch } from "./net.js";
+import Lobby, { url } from "./Lobby.jsx";
+import { Client } from "colyseus.js";
 import { createView } from "./view.js";
 import { createAudio } from "./audio.js";
 import { SKINS } from "./models.js";
@@ -26,7 +29,7 @@ function drawIsland(world) {
 
 /** Map centred on the player, or the whole island when `big`. North is up. */
 function drawMap(canvas, island, match, big) {
-  const g = canvas.getContext("2d"), me = match.actors[0], w = canvas.width;
+  const g = canvas.getContext("2d"), me = match.actors[match.me ?? 0], w = canvas.width;
   const span = big ? SIZE : 190, scale = w / span, cx = big ? 0 : me.x, cz = big ? 0 : me.z;
   const X = (x) => (x - cx) * scale + w / 2, Y = (z) => (cz - z) * scale + w / 2;
   g.fillStyle = "#1b5f96"; g.fillRect(0, 0, w, w);
@@ -35,13 +38,19 @@ function drawMap(canvas, island, match, big) {
   circle(match.zone.x, match.zone.z, match.zone.r, "#4f8dff", 2.5);
   circle(match.zone.nx, match.zone.nz, match.zone.nr, "#ffffff", 1.5);
   if (me.state === "plane") { const p = match.plane; g.strokeStyle = "#fff"; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(X(p.x), Y(p.z)); g.lineTo(X(p.x + p.dx * 660), Y(p.z + p.dz * 660)); g.stroke(); g.setLineDash([]); }
+  g.fillStyle = "#4ade80";
+  for (const a of match.actors) if (a !== me && a.team === me.team && a.state !== "dead" && a.state !== "plane") { g.beginPath(); g.arc(X(a.x), Y(a.z), big ? 6 : 4, 0, 7); g.fill(); }
   g.save(); g.translate(X(me.x), Y(me.z)); g.rotate(me.yaw); g.fillStyle = "#ffd23f"; g.strokeStyle = "#000"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
 
-export default function Royale({ name, onExit }) {
+export default function Royale({ name, botUsername, invite, onExit }) {
   const [round, setRound] = useState(0);
   const [started, setStarted] = useState(false);
+  const [lobby, setLobby] = useState(!!invite);
+  const [online, setOnline] = useState(null); // { room, init } of a server match
+  const [squad, setSquad] = useState(1);
+  const [lost, setLost] = useState(false);
   const [hud, setHud] = useState(null);
   const [bigMap, setBigMap] = useState(false);
   const [skin, setSkin] = useState(() => saved("royale-skin", 0));
@@ -58,7 +67,8 @@ export default function Royale({ name, onExit }) {
 
   useEffect(() => {
     if (!started) return;
-    const match = createMatch({ seed: (Math.random() * 1e9) | 0, playerName: name || "You" });
+    const match = online ? createNetMatch(online.room, online.init) : createMatch({ seed: (Math.random() * 1e9) | 0, playerName: name || "You", teamSize: squad });
+    const mine = online ? online.init.you : 0;
     const scene = createView(canvasRef.current, match, { skin, high }), audio = createAudio(), island = drawIsland(match.world);
     const input = { mx: 0, my: 0, fire: false, zoom: false, keys: new Set() };
     const g = (game.current = { match, scene, input, feed: [], banner: "", bannerUntil: 0, hitUntil: 0, hurtUntil: 0, big: false });
@@ -67,7 +77,7 @@ export default function Royale({ name, onExit }) {
 
     scene.engine.runRenderLoop(() => {
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
-      const me = match.actors[0], k = input.keys;
+      const me = match.actors[mine], k = input.keys;
       let mx = input.mx + (k.has("d") ? 1 : 0) - (k.has("a") ? 1 : 0), my = input.my + (k.has("w") ? 1 : 0) - (k.has("s") ? 1 : 0);
       const human = { mx, my, yaw: scene.view.yaw, zoom: scene.view.zoom, fire: input.fire || k.has("j") };
       if (human.fire) human.aim = scene.aim(0.055);
@@ -78,16 +88,16 @@ export default function Royale({ name, onExit }) {
       for (const e of match.events.splice(0)) {
         scene.event(e);
         const far = (id) => Math.hypot(match.actors[id].x - me.x, match.actors[id].z - me.z);
-        if (e.type === "shot") { audio.shot(e.weapon, far(e.by)); if (e.by === 0) { scene.view.pitch += WEAPONS[e.weapon].recoil; scene.view.shake = WEAPONS[e.weapon].recoil; } }
-        if (e.type === "hit" && e.by === 0) { g.damage = (now < g.damageUntil ? g.damage : 0) + e.amount; g.damageUntil = now + 700; g.hitUntil = now + 140; audio.tone(1400, 0.05); }
-        if (e.type === "hit" && e.id === 0) { g.hurtUntil = now + 350; scene.view.shake = 0.03; }
-        if (e.type === "pickup" && e.by === 0) audio.tone(880);
-        if (e.type === "reload" && e.by === 0) audio.tone(320, 0.15);
+        if (e.type === "shot") { audio.shot(e.weapon, far(e.by)); if (e.by === mine) { scene.view.pitch += WEAPONS[e.weapon].recoil; scene.view.shake = WEAPONS[e.weapon].recoil; } }
+        if (e.type === "hit" && e.by === mine) { g.damage = (now < g.damageUntil ? g.damage : 0) + e.amount; g.damageUntil = now + 700; g.hitUntil = now + 140; audio.tone(1400, 0.05); }
+        if (e.type === "hit" && e.id === mine) { g.hurtUntil = now + 350; scene.view.shake = 0.03; }
+        if (e.type === "pickup" && e.by === mine) audio.tone(880);
+        if (e.type === "reload" && e.by === mine) audio.tone(320, 0.15);
         if (e.type === "explode") { audio.boom(Math.hypot(e.x - me.x, e.z - me.z)); scene.view.shake = 0.08; }
         if (e.type === "zone") { g.banner = e.text; g.bannerUntil = now + 3500; audio.tone(520, 0.4); }
         if (e.type === "kill") {
-          g.feed = [...g.feed, { id: e.victim, text: e.by === null ? `${e.victimName} fell outside the zone` : `${e.byName} ▸ ${e.victimName} · ${e.how}`, mine: e.by === 0 || e.victim === 0, until: now + 5000 }].slice(-4);
-          if (e.by === 0) { g.banner = `You eliminated ${e.victimName}`; g.bannerUntil = now + 2200; audio.tone(660, 0.25); }
+          g.feed = [...g.feed, { id: e.victim, text: e.by === null ? `${e.victimName} fell outside the zone` : `${e.byName} ▸ ${e.victimName} · ${e.how}`, mine: e.by === mine || e.victim === mine, until: now + 5000 }].slice(-4);
+          if (e.by === mine) { g.banner = `You eliminated ${e.victimName}`; g.bannerUntil = now + 2200; audio.tone(660, 0.25); }
         }
       }
       audio.engine(me.car ? me.car.speed : null);
@@ -97,7 +107,12 @@ export default function Royale({ name, onExit }) {
       drawMap(mapRef.current, island, match, g.big);
       const w = match.weapon(me), loot = me.state === "ground" ? match.nearestLoot(me) : null, car = me.state === "ground" ? match.nearestCar(me) : null;
       const z = match.zone;
+      const mates = match.actors.filter((a) => a.team === me.team && a !== me), matesAlive = mates.filter((a) => a.state !== "dead").length;
+      // The result shows when your whole team is out, or only one team is left.
+      const over = match.over ? { place: match.over.team === me.team ? 1 : me.placement || 2, winner: match.over.team === me.team }
+        : me.state === "dead" && !matesAlive ? { place: me.placement || match.alive().length + 1, winner: false } : null;
       setHud({
+        spectating: me.state === "dead" && matesAlive > 0 && !over, team: mates.length ? matesAlive : null, teams: new Set(match.actors.map((a) => a.team)).size, fee: match.fee || 0,
         state: me.state, hp: Math.ceil(me.hp), armor: Math.ceil(me.armor), alive: match.alive().length, kills: me.kills, medkits: me.medkits,
         weapons: me.weapons.map((x) => x && { name: WEAPONS[x.type].name, rounds: x.rounds, spare: me.ammo[WEAPONS[x.type].ammo] }), slot: me.slot, hasGun: !!w,
         scoped: scene.view.zoom && !!w && WEAPONS[w.type].scope && me.state === "ground", zoom: scene.view.zoom, crouch: me.crouch, reloading: me.reloading > 0, healing: me.healing > 0,
@@ -106,7 +121,7 @@ export default function Royale({ name, onExit }) {
         zoneText: `${z.shrinking ? "Shrinking" : "Zone in"} ${Math.floor(Math.max(0, z.left) / 60)}:${String(Math.floor(Math.max(0, z.left) % 60)).padStart(2, "0")}`,
         outside: me.state !== "plane" && me.state !== "dead" && Math.hypot(me.x - z.x, me.z - z.z) > z.r,
         heading: Math.round(((scene.view.yaw * 180) / Math.PI % 360 + 360) % 360), banner: now < g.bannerUntil ? g.banner : "", feed: g.feed.filter((f) => f.until > now),
-        hit: now < g.hitUntil, damage: now < g.damageUntil ? Math.round(g.damage) : 0, indoors: !!match.world.inside(me.x, me.z), hurt: now < g.hurtUntil, over: me.state === "dead" ? { place: me.placement, winner: false } : match.over ? { place: 1, winner: true } : null,
+        hit: now < g.hitUntil, damage: now < g.damageUntil ? Math.round(g.damage) : 0, indoors: !!match.world.inside(me.x, me.z), hurt: now < g.hurtUntil, over,
       });
     });
 
@@ -114,7 +129,7 @@ export default function Royale({ name, onExit }) {
       const k = e.key.toLowerCase();
       if (down) input.keys.add(k); else input.keys.delete(k);
       if (!down || e.repeat) return;
-      const me = match.actors[0], action = { " ": "jump", f: "pickup", r: "reload", c: "crouch", e: "car", h: "heal" }[k];
+      const me = match.actors[mine], action = { " ": "jump", f: "pickup", r: "reload", c: "crouch", e: "car", h: "heal" }[k];
       if (action) match.act(me, action);
       if (k === "1" || k === "2") match.act(me, "slot", +k - 1);
       if (k === "q") scene.view.zoom = !scene.view.zoom;
@@ -122,7 +137,29 @@ export default function Royale({ name, onExit }) {
     const down = key(true), up = key(false);
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); audio.engine(null); audio.close(); scene.dispose(); game.current = null; setHud(null); };
-  }, [started, round]);
+  }, [started, round, online]);
+  // A dropped connection is picked up again; leaving the game leaves the server room too.
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    const { room } = online;
+    setLost(false);
+    room.onLeave(async (code) => {
+      if (!active || code === 1000) return;
+      setLost(true);
+      for (let attempt = 0; attempt < 5 && active; attempt++) {
+        await new Promise((ok) => setTimeout(ok, 2000));
+        try {
+          const next = await new Client(url).reconnect(room.reconnectionToken);
+          if (!active) return next.leave();
+          next.onMessage("init", (init) => setOnline({ room: next, init }));
+          next.send("sync");
+          return;
+        } catch { /* try again */ }
+      }
+    });
+    return () => { active = false; room.leave(); };
+  }, [online]);
 
   /* Touch: left side is a floating joystick, everywhere else turns the camera. */
   const pointers = useRef(new Map());
@@ -158,8 +195,14 @@ export default function Royale({ name, onExit }) {
   }
   const touch = (role) => ({ onPointerDown: (e) => start(e, role), onPointerMove: drag, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: (e) => { if (e.target === e.currentTarget) end(e); } });
   const press = (fn) => ({ onPointerDown: (e) => { e.stopPropagation(); e.preventDefault(); const g = game.current; if (g) fn(g); } });
-  const act = (name, value) => press((g) => g.match.act(g.match.actors[0], name, value));
-  const again = () => { pointers.current.clear(); setRound((r) => r + 1); };
+  const act = (name, value) => press((g) => g.match.act(g.match.actors[g.match.me ?? 0], name, value));
+  const again = () => {
+    pointers.current.clear();
+    if (online) { setOnline(null); setStarted(false); setLobby(true); } else setRound((r) => r + 1);
+  };
+
+  if (!started && lobby) return <Lobby botUsername={botUsername} invite={online === null ? invite : ""} onBack={() => setLobby(false)}
+    onStart={(room, init) => { setOnline({ room, init }); setLobby(false); setStarted(true); }} />;
 
   if (!started) return <div className="royale menu">
     <h1>ISLAND <em>ROYALE</em></h1>
@@ -172,8 +215,10 @@ export default function Royale({ name, onExit }) {
     </ul>
     <div className="skins">{SKINS.map((k, i) => <button key={k.name} className={i === skin ? "on" : ""} style={{ "--c": k.accent }} onClick={() => { setSkin(i); save("royale-skin", i); }}><i style={{ background: k.shirt }} />{k.name}</button>)}</div>
     <button onClick={() => { setHigh(!high); save("royale-high", !high); }}>Graphics: {high ? "HIGH" : "LOW (smoother)"}</button>
-    <p className="small">Your character has a name tag and a glowing ring. Solo match against 29 bots. Practice mode: it does not give coins or rank.</p>
-    <button className="go" onClick={() => setStarted(true)}>START MATCH</button>
+    <p className="small">Your character has a name tag and a glowing ring. Bot matches are practice: they do not give coins or rank.</p>
+    <div className="choice">{[[1, "Solo"], [2, "Duo"], [4, "Squad"]].map(([n, label]) => <button key={n} className={squad === n ? "on" : ""} onClick={() => setSquad(n)}>{label}</button>)}</div>
+    <button className="go" onClick={() => { setOnline(null); setStarted(true); }}>PLAY WITH BOTS</button>
+    <button className="team-online" onClick={() => setLobby(true)}>👥 Team battle · play with friends</button>
     <button onClick={onExit}>Back</button>
   </div>;
 
@@ -183,14 +228,16 @@ export default function Royale({ name, onExit }) {
     <canvas ref={mapRef} width={bigMap ? 600 : 240} height={bigMap ? 600 : 240} className={bigMap ? "map big" : "map"} {...press((g) => { g.big = !g.big; setBigMap(g.big); })} />
     <div className="stick" ref={stickRef}><div ref={knobRef} /></div>
     {!h && <div className="banner">Loading island…</div>}
+    {lost && <div className="banner">Connection lost · reconnecting…</div>}
     {h && <>
       {h.hurt && <div className="hurt" />}
       {h.outside && <div className="outside" />}
-      <div className="stats"><span>👤 <b>{h.alive}</b> alive</span><span>💀 <b>{h.kills}</b> kills</span></div>
+      <div className="stats">{h.team !== null && <span>🟢 <b>{h.team}</b> mates</span>}<span>👤 <b>{h.alive}</b> alive</span><span>💀 <b>{h.kills}</b> kills</span></div>
       <div className="compass">{["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(h.heading / 45) % 8]} {h.heading}°</div>
       <div className={"zonetime" + (h.outside ? " bad" : "")}>{h.outside ? "⚠ Get inside the zone · " : ""}{h.zoneText}</div>
       <div className="feed">{h.feed.map((f) => <p key={f.id} className={f.mine ? "mine" : ""}>{f.text}</p>)}</div>
       {h.banner && <div className="banner">{h.banner}</div>}
+      {h.spectating && <div className="spectating">You are out · watching your team</div>}
       {h.scoped ? <div className="scope" /> : h.state !== "plane" && h.state !== "dead" && <div className={"cross" + (h.hit ? " hit" : "")}>{h.hit ? "✕" : "+"}</div>}
       {h.damage > 0 && <div className="damage">-{h.damage}</div>}
       {h.height !== null && <div className="altitude"><b>{h.height} m</b><small>{h.state === "chute" ? "parachute open" : "free fall"}</small></div>}
@@ -224,11 +271,12 @@ export default function Royale({ name, onExit }) {
       </div>}
       {h.over && <div className="over" onPointerDown={(e) => e.stopPropagation()}>
         <h2>{h.over.winner ? "🏆 WINNER!" : "ELIMINATED"}</h2>
-        <p>Rank #{h.over.place} of 30 · {h.kills} kills</p>
-        <button className="go" onClick={again}>Play again</button>
+        <p>{h.teams < 30 ? "Team rank" : "Rank"} #{h.over.place} of {h.teams} · {h.kills} kills</p>
+        {h.fee > 0 && <p>{h.over.winner ? `Your team wins: ${h.fee * 2} coins for you` : `Your ${h.fee} entry goes to the winning team (returned if nobody wins)`}</p>}
+        <button className="go" onClick={again}>{online ? "Back to lobby" : "Play again"}</button>
         <button onClick={onExit}>Exit</button>
       </div>}
     </>}
-    {(!h || !h.over) && <button className="leave" {...press(() => { if (window.confirm("Leave the match?")) onExit(); })}>✕</button>}
+    {(!h || !h.over) && <button className="leave" {...press(() => { if (window.confirm(h?.fee ? "Leave the match? Your entry coins will not be returned." : "Leave the match?")) onExit(); })}>✕</button>}
   </div>;
 }

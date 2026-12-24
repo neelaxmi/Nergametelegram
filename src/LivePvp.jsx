@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Client } from "colyseus.js";
 import Challenges from "./Challenges";
-import TeamBattle from "./TeamBattle";
 import { share } from "./Dashboard";
 import { bindControls } from "./game/controls";
 
@@ -123,7 +122,6 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
         <button onClick={leave}>Leave</button>
       </>}
     </div>
-    <div className="panel"><TeamBattle url={url} botUsername={botUsername} onFinished={onFinished} /></div>
     <div className="panel"><Challenges url={url} onFight={(id) => join("challenge", id)} /></div>
   </>;
 }

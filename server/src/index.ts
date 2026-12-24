@@ -6,7 +6,7 @@ import { RankedQueue } from "./rooms/RankedQueue.js";
 import { ChallengeLobby } from "./rooms/ChallengeLobby.js";
 import { ChallengeRoom } from "./rooms/ChallengeRoom.js";
 import { expireChallenges } from "./challenges.js";
-import { TeamRoom } from "./rooms/TeamRoom.js";
+import { RoyaleRoom, RoyaleList } from "./rooms/RoyaleRoom.js";
 import { expireTeamMatches } from "./teams.js";
 import { getFirestore, getRealtimeDatabase } from "./firebase.js";
 
@@ -26,7 +26,8 @@ gameServer.define("casual_duel", BattleRoom);
 gameServer.define("private_duel", BattleRoom);
 gameServer.define("challenge_lobby", ChallengeLobby);
 gameServer.define("challenge_duel", ChallengeRoom).filterBy(["challengeId"]);
-gameServer.define("team_battle", TeamRoom);
+gameServer.define("royale", RoyaleRoom);
+gameServer.define("royale_list", RoyaleList);
 await gameServer.listen(port);
 console.log(`Crypto Battle Arena Colyseus server listening on port ${port}`);
 

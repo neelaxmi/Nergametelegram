@@ -35,7 +35,7 @@ export async function balanceOf(userId: string, db: any = getFirestore()): Promi
 }
 
 /** Takes every entry fee together, or none. Returns the users who cannot pay. */
-export async function startTeamMatch(id: string, fee: number, teams: Teams, now = Date.now(), db: any = getFirestore()): Promise<{ ok: boolean; short: string[] }> {
+export async function startTeamMatch(id: string, fee: number, teams: Teams, now = Date.now(), db: any = getFirestore(), lasts = TEAM_FIGHT_MS): Promise<{ ok: boolean; short: string[] }> {
   const [a, b] = teams, all = [...a, ...b];
   if (!Number.isInteger(fee) || fee < MIN_FEE || fee > MAX_FEE) return { ok: false, short: [] };
   if (!a.length || a.length !== b.length || a.length > MAX_TEAM || new Set(all).size !== all.length) return { ok: false, short: [] };
@@ -46,7 +46,7 @@ export async function startTeamMatch(id: string, fee: number, teams: Teams, now 
     const short = wallets.filter((w) => w.coins < fee).map((w) => w.userId);
     if (short.length) return { ok: false, short };
     for (const w of wallets) move(tx, db, w, -fee, "team_entry", id);
-    tx.set(matchRef(db, id), { teams: { a, b }, fee, status: "fighting", deadline: now + TEAM_FIGHT_MS, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    tx.set(matchRef(db, id), { teams: { a, b }, fee, status: "fighting", deadline: now + lasts, createdAt: admin.firestore.FieldValue.serverTimestamp() });
     return { ok: true, short: [] };
   });
 }

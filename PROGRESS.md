@@ -79,8 +79,9 @@ Frontend: `npm i && npm run dev`, then open two tabs.
 - New sky, sun, shadows, ground/road textures, plants, sea, shooting effects; Graphics HIGH/LOW toggle.
 - Checked in headless Chromium only, not on a real tablet.
 
-## Team battle (up to 10 vs 10)
-- Room code or invite link, pick a side and weapon, everyone ready. Same coin entry for all; winners share the pot equally.
-- Coins are free in-game points: not buyable, not depositable, not withdrawable. Keep it that way (India bans online money games).
-- Server: `server/src/teams.ts`, `server/src/rooms/TeamRoom.ts`. Tests: `server/test-teams.ts`, `live-team-test.mjs`.
-- Entry/payout tested with a fake database only, not real Firebase. Redeploy the game server after updating.
+## Team battle in Island Royale
+- Solo, duo, squad, 5 or 10 per team; bot team mates and enemies; open challenge list, room code, invite link.
+- The match runs on the game server (`server/src/rooms/RoyaleRoom.ts`); rules are in `server/src/royale/sim.js`, shared with the app.
+- Coin matches: two equal human teams, no bots, winners share the pot. Coins are free points: never buyable or withdrawable (India bans online money games).
+- Tests: `test-royale.mjs`, `server/test-teams.ts`, `live-royale-test.mjs`.
+- Not yet: knock down and revive, voice chat. Entry/payout tested with a fake database only. Redeploy the game server after updating.
