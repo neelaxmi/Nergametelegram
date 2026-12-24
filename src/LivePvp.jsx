@@ -3,6 +3,7 @@ import { Client } from "colyseus.js";
 import Challenges from "./Challenges";
 import { share } from "./Dashboard";
 import { bindControls } from "./game/controls";
+import FightScreen from "./FightScreen";
 
 const url = import.meta.env.VITE_COLYSEUS_SERVER_URL || "ws://localhost:2567";
 const demoId = Math.random().toString(36).slice(2, 10);
@@ -15,7 +16,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
   const [code, setCode] = useState(invited);
   const [note, setNote] = useState("");
   const [weapon, setWeapon] = useState("sword");
-  const [flash, setFlash] = useState("");
+  const [flash, setFlash] = useState({ text: "", id: 0 });
   const fighting = view?.phase === "fighting";
   useEffect(() => {
     const canvas = document.querySelector(".canvas-wrap canvas");
@@ -27,6 +28,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
     arenaRef.current?.demo(false);
     room.current = r;
     r.onStateChange((s) => {
+      if (room.current !== r) return; // an update that arrives after leaving must not reopen the fight
       const players = [...s.players.entries()].map(([id, f]) => ({ id, slot: f.slot, x: f.x, blocking: f.blocking, weapon: f.weapon, name: f.nickname, userId: f.userId, hp: f.hp, energy: Math.floor(f.energy) }));
       players.forEach((p) => arenaRef.current?.set(p.slot, p));
       if (s.phase === "finished" && !ended && s.reason !== "unavailable") { ended = true; arenaRef.current?.end(players.find((p) => p.userId === s.winner)?.slot ?? -1); }
@@ -41,7 +43,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
       const slot = r.state.players.get(to)?.slot;
       if (slot === undefined) return;
       arenaRef.current?.impact(slot, result);
-      setFlash(result === "parry" ? "PARRY!" : result === "combo" ? `COMBO −${damage}` : `−${damage}`);
+      setFlash((f) => ({ id: f.id + 1, text: result === "parry" ? "PARRY!" : result === "combo" ? `COMBO −${damage}` : `−${damage}` }));
       if (to === r.sessionId) window.Telegram?.WebApp?.HapticFeedback?.impactOccurred(result === "hit" ? "medium" : "heavy");
     });
     r.onLeave(async (c) => {
@@ -53,7 +55,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
   }
 
   async function join(mode, challengeId) {
-    leave(); setNote("Connecting…");
+    leave(); setNote("Connecting…"); setFlash({ text: "", id: 0 });
     const c = new Client(url);
     const o = { initData: window.Telegram?.WebApp?.initData || "", demoId, weapon };
     try {
@@ -84,7 +86,7 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
   const roomCode = note.startsWith("Room code: ") ? note.slice(11) : "";
 
   const send = (t, v) => room.current?.send(t, v);
-  const hold = (t, on, off) => ({ onPointerDown: () => send(t, on), onPointerUp: () => send(t, off), onPointerLeave: () => send(t, off), onPointerCancel: () => send(t, off) });
+  const fullScreen = view && (view.phase === "fighting" || (view.phase === "finished" && view.reason !== "unavailable"));
 
   const mine = (p) => p.id === room.current?.sessionId;
   return <>
@@ -105,19 +107,13 @@ export default function LivePvp({ arenaRef, botUsername, onFinished }) {
       {note && <p>{note}</p>}
       {!view && note.startsWith("Searching") && <button onClick={leave}>Cancel</button>}
       {roomCode && botUsername && <button onClick={() => share(`https://t.me/${botUsername}?start=room_${roomCode}`, "I challenge you! ⚔️")}>Send challenge in Telegram</button>}
+      {fullScreen && <FightScreen view={view} sessionId={room.current?.sessionId} flash={flash} note={note.startsWith("Room code") ? "" : note} send={send} onLeave={leave} arenaRef={arenaRef} />}
       {view && <>
         <p className="phase">{view.phase === "waiting" ? "Waiting for opponent…" : `${view.phase} · ${view.time}s`}</p>
         {view.players.map((p) => <div className="fighter" key={p.id}>
           <div className="row"><b className="grow">{p.name}{mine(p) ? " (you)" : ""}</b><span>HP {p.hp} · Energy {p.energy}</span></div>
           <div className="health-track"><div className={`health-fill ${p.slot ? "cyan-fill" : "purple-fill"}`} style={{ width: p.hp + "%" }} /></div>
         </div>)}
-        {fighting && <p><b>{flash}</b><br /><small>On the arena: left side drag to move, drag down to guard. Right side tap = light, swipe sideways = heavy, up = special, down = dodge. Keys: A D S, J K L, Space. Guard just before a hit to parry; 3 quick lights make a combo.</small></p>}
-        {view.phase === "fighting" && <div className="pad">
-          <button {...hold("move", -1, 0)}>◀</button><button {...hold("block", true, false)}>🛡 Block</button><button {...hold("move", 1, 0)}>▶</button>
-          <button onClick={() => send("action", "light")}>👊 Light</button><button onClick={() => send("action", "heavy")}>💥 Heavy</button><button onClick={() => send("action", "dodge")}>💨 Dodge</button>
-          <button className="primary wide" onClick={() => send("action", "special")}>⚡ Special</button>
-        </div>}
-        {view.phase === "finished" && view.reason !== "unavailable" && <p className="result">{!view.winner ? "DRAW" : view.players.some((p) => p.userId === view.winner && mine(p)) ? "VICTORY" : "DEFEAT"} <small>({view.reason})</small></p>}
         {view.reason === "unavailable" && <p>This challenge could not start.</p>}
         <button onClick={leave}>Leave</button>
       </>}
